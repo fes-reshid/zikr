@@ -4049,14 +4049,17 @@
 
     async function takeHandoff() {
         const params = new URLSearchParams(location.search);
-        if (params.get('from') !== 'audio-editor' || !window.ReelStore) return;
+        // Files handed over by the audio editor or the screen recorder on the same site.
+        const from = params.get('from');
+        const names = { 'audio-editor': 'the audio editor', 'screen-recorder': 'the screen recorder' };
+        if (!names[from] || !window.ReelStore) return;
         history.replaceState(null, '', location.pathname);
         const item = await window.ReelStore.takeHandoff('to-video-editor');
         if (!item) return;
-        const ids = await importFiles([item], { fresh: true, origin: 'audio-editor' });
+        const ids = await importFiles([item], { fresh: true, origin: from });
         if (ids[0]) {
             addToTimeline(ids[0]);
-            toast('Added “' + item.name + '” from the audio editor.');
+            toast('Added “' + item.name + '” from ' + names[from] + '.');
         }
     }
 

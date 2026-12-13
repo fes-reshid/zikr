@@ -692,6 +692,22 @@ async function probeFile(page, bytes) {
         const handed = p.media.find((m) => m.name === 'From audio editor.wav');
         check('a file sent from the audio editor lands on the timeline', handed && p.clips.some((c) => c.mediaId === handed.id));
 
+        // The screen recorder (a separate app on the same site) hands over recordings and screenshots the same way.
+        await page.evaluate(async function () {
+            const c = document.createElement('canvas');
+            c.width = 320; c.height = 180;
+            c.getContext('2d').fillStyle = '#3366cc';
+            c.getContext('2d').fillRect(0, 0, 320, 180);
+            const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+            await window.ReelStore.putHandoff('to-video-editor', blob, 'Screenshot 2026-12-13 10.00.00.png');
+        });
+        await page.goto(base + '/video-editing/?nosw&from=screen-recorder');
+        await page.waitForFunction(() => document.documentElement.dataset.ready === 'true');
+        p = await project(page);
+        const shotIn = p.media.find((m) => m.name === 'Screenshot 2026-12-13 10.00.00.png');
+        check('a screenshot sent from the screen recorder lands on the timeline', shotIn && shotIn.type === 'image' && p.clips.some((c) => c.mediaId === shotIn.id) &&
+            /from the screen recorder/.test(await page.locator('#toast').textContent().catch(() => '')), shotIn && shotIn.type);
+
         const toneClip = p.clips.find((c) => c.mediaId === aud.id);
         await clickClip(page, toneClip.id);
         const [popup] = await Promise.all([

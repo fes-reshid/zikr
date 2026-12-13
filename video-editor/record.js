@@ -12,8 +12,9 @@
 
     const app = window.ReelApp;
     const el = app.el;
-    const OUT_W = 1280;
-    const OUT_H = 720;
+    // The recording is as big as the shared screen (no black bars, sharp text), up to this size.
+    const MAX_LONG = 2560;
+    const MAX_SHORT = 1440;
 
     function supported() {
         return !!(navigator.mediaDevices && window.MediaRecorder && HTMLCanvasElement.prototype.captureStream);
@@ -51,7 +52,12 @@
         let mic = null;
         try {
             if (opts.screen) {
-                screen = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: !!opts.systemAudio });
+                // selfBrowserSurface: this tab is left out of the list, so the editor can't record itself.
+                screen = await navigator.mediaDevices.getDisplayMedia({
+                    video: { frameRate: 30 }, audio: !!opts.systemAudio,
+                    selfBrowserSurface: 'exclude', surfaceSwitching: 'include', systemAudio: opts.systemAudio ? 'include' : 'exclude'
+                });
+                try { screen.getVideoTracks()[0].contentHint = 'detail'; } catch (e) { /* older browsers */ }
                 streams.push(screen);
             }
             if (opts.camera || opts.mic) {
@@ -66,10 +72,19 @@
         }
         const screenVideo = screen ? await videoFor(screen) : null;
         const cameraVideo = camera ? await videoFor(new MediaStream(camera.getVideoTracks())) : null;
+        const main = screenVideo || cameraVideo;
+        let OUT_W = main ? main.videoWidth || 1280 : 1280;
+        let OUT_H = main ? main.videoHeight || 720 : 720;
+        const k = Math.min(1, MAX_LONG / Math.max(OUT_W, OUT_H), MAX_SHORT / Math.min(OUT_W, OUT_H));
+        OUT_W = Math.max(2, Math.round(OUT_W * k / 2) * 2);
+        OUT_H = Math.max(2, Math.round(OUT_H * k / 2) * 2);
         const canvas = document.createElement('canvas');
         canvas.width = OUT_W;
         canvas.height = OUT_H;
         const c = canvas.getContext('2d');
+        // A worker's timer keeps ticking while this tab is in the background (the page's own
+        // animation frames stop), so the recording doesn't freeze when you switch to what you share.
+        let ticker = null;
         let raf = 0;
         const frame = function () {
             c.fillStyle = '#000';
@@ -101,8 +116,12 @@
                     c.stroke();
                 }
             }
-            raf = requestAnimationFrame(frame);
+            if (!ticker) raf = requestAnimationFrame(frame);
         };
+        try {
+            ticker = new Worker(URL.createObjectURL(new Blob(['setInterval(function(){postMessage(0)},33)'], { type: 'text/javascript' })));
+            ticker.onmessage = frame;
+        } catch (e) { ticker = null; }
         frame();
         // Mix the microphone with any screen sound.
         const out = canvas.captureStream(30);
@@ -116,13 +135,14 @@
             out.addTrack(dest.stream.getAudioTracks()[0]);
         }
         const mime = pickMime();
-        const rec = new MediaRecorder(out, mime ? { mimeType: mime, videoBitsPerSecond: 5000000 } : undefined);
+        const bps = Math.max(5000000, Math.min(16000000, Math.round(OUT_W * OUT_H * 30 * 0.08)));
+        const rec = new MediaRecorder(out, mime ? { mimeType: mime, videoBitsPerSecond: bps } : undefined);
         const chunks = [];
         rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
         const done = new Promise((resolve) => { rec.onstop = resolve; });
         rec.start(500);
         const began = performance.now();
-        session = { rec, chunks, done, began, raf: () => raf, streams, audioCtx, canvas, mime, paused: 0, pausedAt: 0 };
+        session = { rec, chunks, done, began, raf: () => raf, ticker: () => ticker, streams, audioCtx, canvas, mime, paused: 0, pausedAt: 0 };
         // If the person stops sharing from the browser's own bar, finish too.
         if (screen) screen.getVideoTracks()[0].addEventListener('ended', () => { if (session && session.rec.state !== 'inactive') stop(); });
         showBar();
@@ -136,6 +156,7 @@
         if (s.rec.state !== 'inactive') s.rec.stop();
         await s.done;
         cancelAnimationFrame(s.raf());
+        if (s.ticker()) s.ticker().terminate();
         s.streams.forEach((st) => st.getTracks().forEach((t) => t.stop()));
         if (s.audioCtx) s.audioCtx.close();
         const type = (s.mime || 'video/webm').split(';')[0];
@@ -218,7 +239,11 @@
             intro: 'Great for lessons and tutorials. The recording stays on this device and is added to your timeline when you stop.',
             body: [app.dialogField('Record', mode), app.dialogField('Camera corner', corner), app.dialogField('Camera shape', shape),
                 app.dialogField('Camera size', size), app.dialogField('Ring colour', ring), micRow, sysRow,
-                el('p', { className: 'hint', text: 'Your browser will ask which screen or window to share, and for the camera and microphone. A 3-2-1 countdown starts the recording.' })],
+                el('p', { className: 'hint', text: 'Your browser will ask which screen or window to share, and for the camera and microphone. A 3-2-1 countdown starts the recording.' }),
+                app.config.screenRecorderUrl ? el('p', { className: 'hint' }, [
+                    'Want a laser pointer, spotlight, zoom, drawing, blur or a clean frame for Shorts? Use the ',
+                    el('a', { href: app.config.screenRecorderUrl, target: '_blank', rel: 'noopener', text: 'Screen Recorder' }),
+                    ' — its recordings open here with one click.']) : null].filter(Boolean),
             actions: [{ label: 'Cancel' }, {
                 label: '● Start recording', primary: true, run: async function (d) {
                     const m = mode.value;
