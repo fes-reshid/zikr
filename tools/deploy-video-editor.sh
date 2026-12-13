@@ -32,3 +32,13 @@ perl -pi -e 's/^<!DOCTYPE html>/<!DOCTYPE html>\n<!-- Built from fes-reshid\/zik
 echo "video editor $V -> $DEST"
 BRAND="$HERE/../nooreditor/tools/brand-editors.js"
 if [ -z "$1" ] && [ -f "$BRAND" ]; then node "$BRAND" "$HERE/../nooreditor/public"; fi
+# The NoorEditor Screen Recorder (public/screen-recorder/) uses the editor's handwriting, hand
+# and WebM files: keep its copies the same as the editor's.
+REC="$HERE/../nooreditor/public/screen-recorder"
+if [ -z "$1" ] && [ -d "$REC" ]; then
+    mkdir -p "$REC/hand/assets"
+    cp "$SRC/webm.js" "$REC/webm.js"
+    cp "$SRC/hands.js" "$SRC/handwriting.js" "$REC/hand/"
+    cp "$SRC/assets/hand-real.webp" "$SRC/assets/hand-typing-real.webp" "$REC/hand/assets/"
+    echo "screen recorder: hand, handwriting and webm.js updated"
+fi
