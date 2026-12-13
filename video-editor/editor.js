@@ -4731,12 +4731,18 @@
         };
         const sites = TARGETS.filter((t) => t.upload);
         sites.sort((x, y) => (y === exportTarget) - (x === exportTarget)); // the chosen site first
+        // YouTube and Shorts upload straight from here when the host has set up Google sign-in (publish.js).
+        const P = window.ReelPublish;
+        const caption = function (t) { return { title: captionTitle(), description: 'Made with ' + site + (t.tag ? '\n\n' + t.tag : '') }; };
         const buttons = sites.map(function (t) {
+            const direct = !!(P && P.can && P.can(t));
             return el('button', {
-                type: 'button', className: 'post' + (t === exportTarget ? ' primary' : ''), text: t.label,
-                title: 'Post this video on ' + t.label, onclick: function () { post(t); }
+                type: 'button', className: 'post' + (t === exportTarget ? ' primary' : ''), text: (direct ? '⬆ ' : '') + t.label,
+                title: direct ? 'Upload this video to ' + t.label + ' now' : 'Post this video on ' + t.label,
+                onclick: function () { if (direct) P.open(t, file, caption(t)); else post(t); }
             });
         });
+        if (P && P.afterExport) setTimeout(function () { P.afterExport(exportTarget, file, caption(exportTarget)); }, 0);
         return el('div', { className: 'share-row post-row' }, [el('span', { className: 'hint', text: 'Post on:' })].concat(buttons));
     }
 

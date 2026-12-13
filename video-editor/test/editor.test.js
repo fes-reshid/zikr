@@ -2022,6 +2022,47 @@ async function probeFile(page, bytes) {
         check('the hand can hold a marker or a fountain pen', marker.hand === 'marker' && marker.handStyle === 'sketch' &&
             await page.getByRole('combobox', { name: 'Hand', exact: true }).locator('option[value="fountain"]').count() === 1, marker.hand + ' ' + marker.handStyle);
 
+        /* --------------------------------- upload to YouTube (Google and YouTube faked) */
+        const ytCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+        await ytCtx.addInitScript(() => { try { localStorage.setItem('reel.tourDone', '1'); } catch (e) { /* none */ } window.REEL_CONFIG = { youtubeClientId: 'test-client.apps.googleusercontent.com' }; });
+        await ytCtx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
+        const ytSeen = { scopes: [], start: null, put: null };
+        await ytCtx.route('https://accounts.google.com/gsi/client', (r) => r.fulfill({ status: 200, contentType: 'application/javascript', body:
+            'window.google={accounts:{oauth2:{initTokenClient:function(o){window.__ytScope=o.scope;window.__ytClient=o.client_id;return{requestAccessToken:function(){setTimeout(function(){o.callback({access_token:"tok-123",expires_in:3600});},50);}};},revoke:function(t,cb){cb&&cb();}}}};' }));
+        await ytCtx.route(/googleapis\.com\/upload\/youtube\/v3\/videos\?uploadType=resumable/, function (route) {
+            const req = route.request();
+            ytSeen.start = { auth: req.headers().authorization, type: req.headers()['x-upload-content-type'], length: req.headers()['x-upload-content-length'], body: JSON.parse(req.postData() || '{}') };
+            return route.fulfill({ status: 200, headers: { Location: 'https://www.googleapis.com/upload/youtube/v3/videos?upload_id=abc', 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Location' }, body: '' });
+        });
+        await ytCtx.route(/upload_id=abc/, function (route) {
+            const req = route.request();
+            if (req.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'PUT', 'Access-Control-Allow-Headers': '*' } });
+            ytSeen.put = { auth: req.headers().authorization, size: (req.postDataBuffer() || Buffer.alloc(0)).length };
+            return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ id: 'VID42' }) });
+        });
+        const yt = await ytCtx.newPage();
+        await yt.goto(base + '/video-editing/');
+        await yt.check('#consentCheck');
+        await yt.click('#consentAgree');
+        await yt.waitForFunction(() => document.documentElement.dataset.ready === 'true');
+        const ytCan = await yt.evaluate(() => [window.ReelPublish.can({ id: 'shorts' }), window.ReelPublish.can({ id: 'youtube' }), window.ReelPublish.can({ id: 'tiktok' })]);
+        check('with a Google client ID, YouTube and Shorts can be uploaded straight from the editor', ytCan.join() === 'true,true,false', ytCan.join());
+        await yt.evaluate(() => { window.ReelPublish.open({ id: 'shorts' }, new File([new Uint8Array(250000)], 'Parts of a Circle.mp4', { type: 'video/mp4' }), { title: 'Parts of a Circle', description: 'Made with nooreditor.web.app' }); });
+        const ytBox = yt.locator('.modal.generic');
+        check('the upload window asks for a title, who can watch, and whether it is for kids', await ytBox.getByLabel('Title', { exact: true }).inputValue() === 'Parts of a Circle #Shorts' &&
+            await ytBox.getByLabel('Who can watch', { exact: true }).isVisible() && /Not signed in/.test(await ytBox.textContent()));
+        await ytBox.getByLabel('Who can watch', { exact: true }).selectOption('unlisted');
+        await ytBox.getByRole('button', { name: '⬆ Upload' }).click();
+        await ytBox.getByRole('link', { name: 'Open on YouTube' }).waitFor({ timeout: 20000 });
+        const ytLink = await ytBox.getByRole('link', { name: 'Open on YouTube' }).getAttribute('href');
+        const ytScope = await yt.evaluate(() => window.__ytScope);
+        check('signing in with Google asks only to upload videos', ytScope === 'https://www.googleapis.com/auth/youtube.upload', ytScope);
+        check('the video is uploaded with its details and the link to the Short is shown',
+            ytSeen.start && ytSeen.start.auth === 'Bearer tok-123' && ytSeen.start.type === 'video/mp4' && ytSeen.start.length === '250000' &&
+            ytSeen.start.body.snippet.title === 'Parts of a Circle #Shorts' && ytSeen.start.body.status.privacyStatus === 'unlisted' && ytSeen.start.body.status.selfDeclaredMadeForKids === false &&
+            ytSeen.put && ytSeen.put.auth === 'Bearer tok-123' && ytSeen.put.size === 250000 && ytLink === 'https://youtube.com/shorts/VID42', JSON.stringify([ytSeen, ytLink]));
+        await ytCtx.close();
+
         /* ------------------------------------------------- first-visit tour */
         const tourCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
         const tour = await tourCtx.newPage();

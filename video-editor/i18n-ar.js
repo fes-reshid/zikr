@@ -3,6 +3,20 @@
  * Add a row whenever new words appear in the editor; anything not listed stays in English.
  */
 window.REEL_AR = [
+    // Upload to YouTube
+    ['Upload to YouTube', 'الرفع إلى يوتيوب'], ['Upload to YouTube Shorts', 'الرفع إلى يوتيوب شورتس'], ['⬆ Upload', '⬆ ارفع'], ['Close', 'إغلاق'], ['Sign out', 'تسجيل الخروج'],
+    ['Post this video on your channel without leaving the editor. The editor can only upload videos — it cannot see or change anything else on your account — and forgets the sign-in when you close the page.', 'انشر هذا الفيديو على قناتك دون مغادرة المحرر. يستطيع المحرر رفع الفيديوهات فقط — ولا يرى أو يغيّر أي شيء آخر في حسابك — وينسى تسجيل الدخول عند إغلاق الصفحة.'],
+    ['✓ Signed in with Google', '✓ تم تسجيل الدخول بجوجل'], ['Not signed in — you will be asked to sign in with Google.', 'لم تسجّل الدخول — سيُطلب منك تسجيل الدخول بجوجل.'],
+    ['Title', 'العنوان'], ['Description', 'الوصف'], ['Who can watch', 'من يمكنه المشاهدة'], ['Public', 'عام'], ['Unlisted — only people with the link', 'غير مدرج — فقط من لديه الرابط'], ['Private — only you', 'خاص — أنت فقط'],
+    ['This video is made for kids', 'هذا الفيديو موجّه للأطفال'], ['Upload by itself after every export to YouTube while I am signed in', 'ارفع تلقائيًا بعد كل تصدير إلى يوتيوب ما دمتُ مسجّل الدخول'], ['Upload by itself after every export to YouTube Shorts while I am signed in', 'ارفع تلقائيًا بعد كل تصدير إلى يوتيوب شورتس ما دمتُ مسجّل الدخول'],
+    ['Give the video a title.', 'أعطِ الفيديو عنوانًا.'], ['Sign in with Google in the window that opened…', 'سجّل الدخول بجوجل في النافذة التي فُتحت…'], ['Open on YouTube', 'افتح على يوتيوب'], ['Copy link', 'انسخ الرابط'], ['Link copied.', 'نُسخ الرابط.'],
+    ['Uploaded to YouTube. YouTube may take a few minutes to finish processing it.', 'رُفع إلى يوتيوب. قد يستغرق يوتيوب بضع دقائق لإكمال معالجته.'], ['Uploaded to YouTube Shorts. YouTube may take a few minutes to finish processing it.', 'رُفع إلى يوتيوب شورتس. قد يستغرق يوتيوب بضع دقائق لإكمال معالجته.'],
+    ['Uploaded to YouTube.', 'رُفع إلى يوتيوب.'], ['Uploaded to YouTube Shorts.', 'رُفع إلى يوتيوب شورتس.'],
+    ['Your Google sign-in has run out. Sign in again and upload.', 'انتهت صلاحية تسجيل الدخول بجوجل. سجّل الدخول مجددًا وارفع.'], ['The Google sign-in window was closed.', 'أُغلقت نافذة تسجيل الدخول بجوجل.'],
+    ['The Google sign-in window was blocked. Allow pop-ups for this site and try again.', 'حُظرت نافذة تسجيل الدخول بجوجل. اسمح بالنوافذ المنبثقة لهذا الموقع وحاول مجددًا.'], ['Google sign-in could not load. Check your connection.', 'تعذّر تحميل تسجيل الدخول بجوجل. تحقّق من اتصالك.'],
+    ['YouTube is taking no more uploads from this site today. Try again tomorrow, or upload the downloaded video in YouTube Studio.', 'لا يقبل يوتيوب مزيدًا من الرفع من هذا الموقع اليوم. حاول غدًا، أو ارفع الفيديو المنزّل من استوديو يوتيوب.'],
+    ['Your YouTube channel has reached its upload limit for today. Try again tomorrow.', 'بلغت قناتك على يوتيوب حدّ الرفع لهذا اليوم. حاول غدًا.'], ['This Google account has no YouTube channel yet. Create one on youtube.com, then try again.', 'لا توجد قناة يوتيوب لهذا الحساب بعد. أنشئ قناة على youtube.com ثم حاول مجددًا.'],
+    ['The connection dropped while uploading. Try again.', 'انقطع الاتصال أثناء الرفع. حاول مجددًا.'],
     // Paper, pens and maths
     ['📄 Paper — A4 lined, squared or graph…', '📄 ورق — A4 مسطّر أو مربعات أو بياني…'], ['Paper to write on', 'ورق للكتابة عليه'], ['Add paper', 'أضف الورق'],
     ['A4 notebook paper behind your video — lined with a red margin, squared for maths, graph or dotted. Add a title written by hand (W) or a drawing (D) on top, and the hand writes on the paper.', 'ورق دفتر A4 خلف الفيديو — مسطّر بهامش أحمر، أو مربعات للرياضيات، أو بياني أو منقّط. أضف فوقه عنوانًا مكتوبًا باليد (W) أو رسمًا (D) فتكتب اليد على الورق.'],
@@ -364,6 +378,7 @@ window.REEL_AR = [
 
 /* Labels with numbers or names in them: [pattern, (match, tr) => Arabic]. */
 window.REEL_AR_PATTERNS = [
+    [/^Uploading to (YouTube Shorts|YouTube)…( \d+%)?$/, (m) => 'جارٍ الرفع إلى ' + (m[1] === 'YouTube' ? 'يوتيوب' : 'يوتيوب شورتس') + '…' + (m[2] || '')],
     [/^(Chalk on a board|Pencil on paper|Keyboard typing) added under the title, in time with its letters(.*)$/, (m) => ({ 'Chalk on a board': 'أُضيف صوت الطباشير', 'Pencil on paper': 'أُضيف صوت القلم الرصاص', 'Keyboard typing': 'أُضيف صوت المفاتيح' })[m[1]] + ' تحت العنوان متزامنًا مع حروفه.' + (/volume/.test(m[2]) ? ' غيّر مستواه أو أزله من «صوت الكتابة».' : '')],
     [/^(.+) added at the playhead\.$/, (m, tr) => 'أُضيف ' + tr(m[1]) + ' عند مؤشر التشغيل.'],
     [/^Uses your (\d+) newest imported pictures? or videos? for the photo slots\.$/, (m) => 'يستخدم أحدث ' + m[1] + ' من صورك أو فيديوهاتك المستوردة لأماكن الصور.'],

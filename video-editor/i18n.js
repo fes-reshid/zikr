@@ -26,7 +26,7 @@
         if (lang === 'en' || !s) return s;
         const key = norm(s.trim());
         if (table.has(key)) return table.get(key);
-        const m = key.match(/^([✓•▶◆●■＋+←→⬇↶↷✂✕×… \s]+)(.+)$/);
+        const m = key.match(/^([✓•▶◆●■＋+←→⬇⬆↶↷✂✕×… \s]+)(.+)$/);
         if (m && table.has(m[2])) return m[1] + table.get(m[2]);
         const n = key.match(/^(.+?)(\s*[…:]|\s*\([^)]*\))$/);
         if (n && table.has(n[1])) return table.get(n[1]) + n[2];
