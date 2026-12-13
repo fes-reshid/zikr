@@ -1239,7 +1239,7 @@
         c.globalAlpha *= 1 - exit;
         window.ReelHands.draw(c, {
             x: x + e * W * 0.45, y: y + e * H * 0.55, size: px,
-            tool: hand.tool, style: hand.style, skin: hand.skin, ink: hand.pen || (o && o.ink),
+            tool: hand.tool, style: hand.style, skin: hand.skin, ink: hand.pen || (o && o.ink), pen: hand.pen,
             press: o && o.press, angle: (o && o.angle) || 0
         });
         c.restore();
@@ -2359,7 +2359,7 @@
      */
     const CREATE_GROUPS = [
         ['AI', /AI video/],
-        ['Add', /^Title|written by hand|Drawing \(D\)|gradient card/],
+        ['Add', /^Title|written by hand|Drawing \(D\)|gradient card|Paper/],
         ['Islamic videos', /Qur|Hadith|Nasheed|Occasion|Ramadan/],
         ['Trending', /Trending/],
         ['Ready-made designs', /template|Background images|shapes|Drawing images|stickers/i],
@@ -2982,7 +2982,7 @@
         const hand = tools.indexOf(clip.hand) !== -1 ? clip.hand : 'none';
         const realistic = clip.handStyle === 'realistic';
         const out = [chooser('Hand', hand, [['none', 'No hand']].concat(tools.map((k) => [k, H.TOOLS[k]])),
-            (v) => T.updateClip(state.project, clip.id, { hand: v, handStyle: v === 'pencil' && realistic ? 'sketch' : clip.handStyle }))];
+            (v) => T.updateClip(state.project, clip.id, { hand: v, handStyle: v !== 'pen' && v !== 'finger' && realistic ? 'sketch' : clip.handStyle }))];
         if (hand === 'none') return out;
         const styles = hand === 'finger'
             ? [['realistic', 'Real hand · typing finger'], ['emoji', 'Illustrated typing hand']]
@@ -3001,8 +3001,23 @@
         if (clip.anim === 'handwrite') out.push(slider(clip, 'Write time', c => c.writeDuration || c.duration * .75,
             v => ({ writeDuration: v }), { min: .5, max: Math.max(.5,clip.duration*.9), step: .1, show: secs }));
         out.push(el('p', { className: 'hint', text: 'Hand size changes only the hand, not the text. Preview and exported video use the same size.' }));
+        if (hand === 'pen' && realistic) {
+            // The photographed pen, black or painted another colour.
+            const now = (clip.penColor || '#1b1b1d').toLowerCase();
+            out.push(el('div', { className: 'pen-swatches', role: 'group', 'aria-label': 'Pen colour' }, Object.keys(H.PENS).map(function (hex) {
+                return el('button', {
+                    type: 'button', className: 'pen-swatch' + (now === hex ? ' on' : ''), title: H.PENS[hex], 'aria-label': H.PENS[hex], 'aria-pressed': String(now === hex),
+                    style: { background: hex }, onclick: function () { apply(T.updateClip(state.project, clip.id, { penColor: hex === '#1b1b1d' ? null : hex })); }
+                });
+            })));
+            const input = el('input', { type: 'color', value: now });
+            input.addEventListener('input', function () { liveEdit(clip.id, { penColor: input.value }); });
+            input.addEventListener('change', commitQuiet);
+            out.push(control('Pen colour', input));
+            out.push(el('p', { className: 'hint', text: 'Want a pencil, a marker or a fountain pen? Choose it under Hand.' }));
+        }
         if (hand !== 'finger' && !realistic) {
-            const toolName = hand === 'pencil' ? 'Pencil' : 'Pen';
+            const toolName = { pencil: 'Pencil', marker: 'Marker', fountain: 'Fountain pen' }[hand] || 'Pen';
             const own = /^#[0-9a-f]{6}$/i.test(clip.penColor || '');
             const sameAs = clip.type === 'draw' ? 'Same as the drawing' : 'Same as the text';
             out.push(chooser(toolName + ' colour', own ? 'own' : 'ink', [['ink', sameAs], ['own', 'Choose a colour']], function (v) {
@@ -3082,7 +3097,7 @@
         if (actions.length) box.append(group('Tools', [el('div', { className: 'row-buttons' }, actions)]));
 
         if (clip.type === 'text') {
-            if (T.REVEAL_ANIMS.includes(clip.anim)) box.append(group('Writing hand', handControls(clip, ['pen','pencil','finger'])));
+            if (T.REVEAL_ANIMS.includes(clip.anim)) box.append(group('Writing hand', handControls(clip, ['pen', 'pencil', 'marker', 'fountain', 'finger'])));
             if (clip.lyricStyle) box.append(group('Lyrics', [
                 select_(clip, 'Style', 'lyricStyle', [['karaoke','Word highlight'],['plain','Plain captions']]),
                 colour(clip, 'Highlight', 'lyricHighlight')
@@ -3160,7 +3175,7 @@
                 clip.anim === 'draw'
                     ? slider(clip, 'Drawing time', (c) => c.animDuration || 3, (v) => ({ animDuration: v }), { min: 0.5, max: 30, step: 0.5, show: secs })
                     : null
-            ].concat(clip.anim === 'draw' ? handControls(clip, ['pen', 'pencil']) : [], exitControls(clip))));
+            ].concat(clip.anim === 'draw' ? handControls(clip, ['pen', 'pencil', 'marker', 'fountain']) : [], exitControls(clip))));
         }
         if (kind !== 'audio') {
             const layout = [];
@@ -3696,13 +3711,14 @@
         drawMode.width = Number(sizeIn.value);
         sizeIn.addEventListener('change', function () { drawMode.width = Number(sizeIn.value); });
         const handIn = el('select', { 'aria-label': 'Drawing hand', title: 'Hand shown while drawing' }, [
-            ['real', 'Real hand'], ['emoji', 'Emoji hand'], ['sketch', 'Sketch hand'], ['pencil', 'Pencil hand'], ['none', 'No hand']
+            ['real', 'Real hand'], ['emoji', 'Emoji hand'], ['sketch', 'Sketch hand'], ['pencil', 'Pencil hand'], ['marker', 'Marker hand'], ['fountain', 'Fountain pen hand'], ['none', 'No hand']
         ].map((o) => el('option', { value: o[0], text: o[1] })));
-        handIn.value = drawMode.hand === 'none' ? 'none' : drawMode.handStyle === 'realistic' ? 'real' : drawMode.hand === 'pencil' ? 'pencil' : drawMode.handStyle === 'sketch' ? 'sketch' : 'emoji';
+        handIn.value = drawMode.hand === 'none' ? 'none' : drawMode.handStyle === 'realistic' ? 'real' : ['pencil', 'marker', 'fountain'].includes(drawMode.hand) ? drawMode.hand : drawMode.handStyle === 'sketch' ? 'sketch' : 'emoji';
         handIn.addEventListener('change', function () {
             const v = handIn.value;
-            drawMode.hand = v === 'none' ? 'none' : v === 'pencil' ? 'pencil' : 'pen';
-            drawMode.handStyle = v === 'real' ? 'realistic' : v === 'sketch' || v === 'pencil' ? 'sketch' : 'emoji';
+            const drawn = ['pencil', 'marker', 'fountain'].includes(v);
+            drawMode.hand = v === 'none' ? 'none' : drawn ? v : 'pen';
+            drawMode.handStyle = v === 'real' ? 'realistic' : v === 'sketch' || drawn ? 'sketch' : 'emoji';
             paintDrawLayer();
             syncDrawClip();
         });
@@ -5046,6 +5062,8 @@
         /** Adds a command to the Tools menu: { section, label, run }. */
         addTool: function (tool) { tools.push(tool); },
         removeHand: removeHand,
+        /** A project with a new drawing of `strokes` at `at` on a free titles track: { project, id }, or null. */
+        placeDrawing: placeDrawing,
         /**
          * Draws the frame at `t` onto `ctx` once the pictures and videos it shows are ready;
          * `o.project` draws a variant of the project (e.g. without its titles).

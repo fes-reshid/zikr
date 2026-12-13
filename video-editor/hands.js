@@ -12,8 +12,9 @@
  * canvas paths, so it needs no image files and stays sharp at any size.
  * Its point — the tool's tip or the fingertip — is placed exactly at (x, y).
  *
- * `ReelHands.draw(ctx, { x, y, size, tool, style, skin, ink, press, angle })`
- *   tool   'pen', 'pencil' or 'finger'
+ * `ReelHands.draw(ctx, { x, y, size, tool, style, skin, ink, pen, press, angle })`
+ *   tool   'pen', 'pencil', 'marker', 'fountain' (a fountain pen) or 'finger';
+ *          the photographed hand holds a pen, so the others are drawn
  *   style  'emoji' (the default) or 'sketch'
  *   size   how long the pen or pencil is, in pixels (the hand is a little
  *          smaller); for 'finger', about how tall the hand is
@@ -21,6 +22,7 @@
  *          black-and-white line art
  *   ink    the pen's colour (and a pencil's lead); a colour too pale to see
  *          leaves the pen black and the pencil yellow
+ *   pen    the photographed pen's colour, if it is not to stay black
  *   press  0..1, how far the finger is pressed (for typing)
  *   angle  extra tilt in radians, for a little movement while writing
  */
@@ -40,10 +42,13 @@
         dark: { label: 'Dark', fill: '#7d4f30', hi: '#96654a', lo: '#56321c', shade: '#653d24', line: '#3b2212', ink: '#170c05' },
         outline: { label: 'Line art', fill: '#ffffff', hi: '#ffffff', lo: '#e4e4e4', shade: '#c8c8c8', line: '#1a1a1a', ink: '#141414', outlined: true }
     };
-    const TOOLS = { pen: 'Hand with pen', pencil: 'Hand with pencil', finger: 'Hand typing' };
-    const STYLES = { realistic: 'Realistic · black pen', emoji: 'Emoji ✍️', sketch: 'Sketch' };
+    const TOOLS = { pen: 'Hand with pen', pencil: 'Hand with pencil', marker: 'Hand with marker', fountain: 'Hand with fountain pen', finger: 'Hand typing' };
+    // Colours for the photographed pen, which is black in the photograph.
+    const PENS = { '#1b1b1d': 'Black pen', '#2a56c6': 'Blue pen', '#c8302c': 'Red pen', '#1f8a4c': 'Green pen', '#6a3fb5': 'Purple pen', '#c9a23a': 'Gold pen', '#b8bec6': 'Silver pen', '#f2f2f2': 'White pen' };
+    const STYLES = { realistic: 'Realistic · real hand', emoji: 'Emoji ✍️', sketch: 'Sketch' };
     // Same-origin transparent asset; safe to composite into exported video.
     let photo = null, photoPlate = null, typingPhoto = null;
+    const penPlates = new Map();
     const photoReady = typeof Image === 'undefined' ? Promise.resolve(false) : new Promise(function (resolve) {
         photo = new Image();
         photo.onload = function () { resolve(true); if (window.ReelApp) window.ReelApp.requestDraw(); };
@@ -77,14 +82,53 @@
             fade.addColorStop(0, 'rgba(0,0,0,0)'); fade.addColorStop(1, 'rgba(0,0,0,1)');
             g.fillStyle = fade; g.fillRect(w*.8, 0, w*.2, w);
         }
+        const plate = recoloured(photoPlate, o.pen);
         const width = size / 0.72;
         c.rotate(o.angle || 0);
         c.shadowColor = 'rgba(0,0,0,.16)';
         c.shadowBlur = size * .025;
         c.shadowOffsetX = size * .012;
         c.shadowOffsetY = size * .025;
-        c.drawImage(photoPlate, -width * .074, -width * .579, width, width);
+        c.drawImage(plate, -width * .074, -width * .579, width, width);
         return true;
+    }
+
+    /**
+     * The photographed pen painted another colour. Only the pen's own dark,
+     * colourless pixels along its length change, keeping their light and
+     * shade, so the hand, the metal tip and the shadows stay as they are.
+     */
+    function recoloured(plate, hex) {
+        const m = /^#([0-9a-f]{6})$/i.exec(hex || '');
+        if (!m || hex.toLowerCase() === '#1b1b1d') return plate;
+        if (penPlates.has(hex)) return penPlates.get(hex);
+        const w = plate.width, h = plate.height, k = w / 768;
+        const out = document.createElement('canvas');
+        out.width = w; out.height = h;
+        const g = out.getContext('2d');
+        g.drawImage(plate, 0, 0);
+        const n = parseInt(m[1], 16), tr = n >> 16, tg = (n >> 8) & 255, tb = n & 255;
+        // The pen runs from its tip to the end of its cap (measured on the 768-pixel photograph).
+        const ax = 57 * k, ay = 443 * k, dx = 405 * k, dy = -391 * k, len = Math.hypot(dx, dy);
+        const x0 = Math.floor(30 * k), y0 = 0, x1 = Math.ceil(500 * k), y1 = Math.ceil(480 * k);
+        const img = g.getImageData(x0, y0, x1 - x0, y1 - y0), d = img.data, iw = x1 - x0;
+        for (let i = 0; i < d.length; i += 4) {
+            if (d[i + 3] < 8) continue;
+            const x = x0 + (i >> 2) % iw, y = y0 + Math.floor((i >> 2) / iw);
+            const t = ((x - ax) * dx + (y - ay) * dy) / (len * len);
+            if (t < 0.07 || t > 1.02 || Math.abs((x - ax) * dy - (y - ay) * dx) / len > 40 * k) continue;
+            const r = d[i], gr = d[i + 1], b = d[i + 2];
+            const lum = 0.299 * r + 0.587 * gr + 0.114 * b, ch = Math.max(r, gr, b) - Math.min(r, gr, b);
+            if (lum > 165 || ch > 34 || (lum > 105 && ch > 18)) continue;
+            const f = 0.42 + 0.9 * Math.min(1, lum / 75), hi = Math.max(0, (lum - 70) / 45) * 90;
+            const wgt = ch < 22 ? 1 : (34 - ch) / 12;
+            d[i] = r + (Math.min(255, tr * f + hi) - r) * wgt;
+            d[i + 1] = gr + (Math.min(255, tg * f + hi) - gr) * wgt;
+            d[i + 2] = b + (Math.min(255, tb * f + hi) - b) * wgt;
+        }
+        g.putImageData(img, x0, y0);
+        penPlates.set(hex, out);
+        return out;
     }
 
     /** A photographed tapping hand, anchored at the extended index fingertip. */
@@ -304,6 +348,27 @@
         const LW = 5;
         c.lineJoin = 'round'; c.lineWidth = LW; c.strokeStyle = '#1e1e1e';
         const paintable = ink && !pale(ink);
+        if (tool === 'marker') {
+            // A felt tip, a wide grip and a body with its cap on the end.
+            c.fillStyle = paintable ? ink : '#1b1b1d'; c.beginPath(); c.moveTo(0, -5); c.lineTo(20, -9); c.lineTo(20, 9); c.lineTo(0, 5); c.closePath(); c.fill(); c.stroke();
+            c.fillStyle = '#e9ecef'; c.beginPath(); c.moveTo(20, -12); c.lineTo(60, -22); c.lineTo(60, 22); c.lineTo(20, 12); c.closePath(); c.fill(); c.stroke();
+            c.fillStyle = '#f5f6f7'; c.beginPath(); c.rect(60, -22, 420, 44); c.fill(); c.stroke();
+            c.fillStyle = paintable ? ink : '#1b1b1d'; c.beginPath(); c.rect(120, -22, 150, 44); c.fill(); c.stroke();
+            c.beginPath(); c.moveTo(480, -24); c.lineTo(585, -24); c.quadraticCurveTo(605, -24, 605, 0); c.quadraticCurveTo(605, 24, 585, 24); c.lineTo(480, 24); c.closePath(); c.fill(); c.stroke();
+            c.fillStyle = 'rgba(255,255,255,.35)'; c.fillRect(64, -17, 410, 7);
+            return;
+        }
+        if (tool === 'fountain') {
+            // A gold nib with its slit, a black grip and a lacquered body with a gold band and clip.
+            c.fillStyle = '#d9b44a'; c.beginPath(); c.moveTo(0, 0); c.quadraticCurveTo(30, -16, 62, -13); c.lineTo(62, 13); c.quadraticCurveTo(30, 16, 0, 0); c.closePath(); c.fill(); c.stroke();
+            c.lineWidth = 2.5; c.beginPath(); c.moveTo(4, 0); c.lineTo(40, 0); c.stroke(); c.beginPath(); c.arc(42, 0, 3, 0, Math.PI * 2); c.stroke(); c.lineWidth = LW;
+            c.fillStyle = '#1e1e1e'; c.beginPath(); c.moveTo(62, -13); c.lineTo(130, -16); c.lineTo(130, 16); c.lineTo(62, 13); c.closePath(); c.fill(); c.stroke();
+            c.fillStyle = paintable ? ink : '#123a6b'; c.beginPath(); c.moveTo(130, -17); c.lineTo(575, -17); c.quadraticCurveTo(610, -17, 610, 0); c.quadraticCurveTo(610, 17, 575, 17); c.lineTo(130, 17); c.closePath(); c.fill(); c.stroke();
+            c.fillStyle = '#d9b44a'; c.beginPath(); c.rect(330, -18, 18, 36); c.fill(); c.stroke();
+            c.beginPath(); c.rect(440, -25, 130, 8); c.fill(); c.stroke();
+            c.fillStyle = 'rgba(255,255,255,.3)'; c.fillRect(136, -12, 430, 5);
+            return;
+        }
         if (tool === 'pen') {
             c.fillStyle = '#4a4f57'; c.beginPath(); c.moveTo(0, 0); c.lineTo(12, -3); c.lineTo(12, 3); c.closePath(); c.fill(); c.stroke();
             c.fillStyle = '#c9ccd1'; c.beginPath(); c.moveTo(12, -4); c.lineTo(52, -12); c.lineTo(52, 12); c.lineTo(12, 4); c.closePath(); c.fill(); c.stroke();
@@ -428,6 +493,31 @@
             return g;
         };
         const paint = ink && !pale(ink) ? ink : null;
+        if (tool === 'marker') {
+            const R = r * 1.45;
+            c.fillStyle = across('#f2f3f5');
+            c.fillRect(52, -R, len - 52 - R, R * 2);
+            c.fillStyle = across(paint || '#1b1b1d');
+            c.fillRect(100, -R, 120, R * 2);
+            c.beginPath(); c.moveTo(len - 120, -R); c.lineTo(len - R, -R); c.arc(len - R, 0, R, -Math.PI / 2, Math.PI / 2); c.lineTo(len - 120, R); c.closePath(); c.fill();
+            c.fillStyle = across('#d5d9de');
+            c.beginPath(); c.moveTo(16, -10); c.lineTo(52, -R); c.lineTo(52, R); c.lineTo(16, 10); c.closePath(); c.fill();
+            c.fillStyle = paint || '#1b1b1d';
+            c.beginPath(); c.moveTo(0, -5); c.lineTo(16, -9); c.lineTo(16, 9); c.lineTo(0, 5); c.closePath(); c.fill();
+            return;
+        }
+        if (tool === 'fountain') {
+            c.fillStyle = across('#e0bd55');
+            c.beginPath(); c.moveTo(0, 0); c.quadraticCurveTo(30, -r, 64, -r + 3); c.lineTo(64, r - 3); c.quadraticCurveTo(30, r, 0, 0); c.closePath(); c.fill();
+            c.strokeStyle = 'rgba(80,50,0,.7)'; c.lineWidth = 3; c.beginPath(); c.moveTo(6, 0); c.lineTo(42, 0); c.stroke();
+            c.fillStyle = across('#26272b');
+            c.fillRect(64, -r, 70, r * 2);
+            c.fillStyle = across(paint || '#123a6b');
+            c.beginPath(); c.moveTo(134, -r - 1); c.lineTo(len - r, -r - 1); c.arc(len - r, 0, r + 1, -Math.PI / 2, Math.PI / 2); c.lineTo(134, r + 1); c.closePath(); c.fill();
+            c.fillStyle = across('#e0bd55');
+            c.fillRect(len * 0.55, -r - 1, 16, r * 2 + 2);
+            return;
+        }
         if (tool === 'pencil') {
             // Lead, sharpened wood, painted body, ferrule and eraser.
             c.fillStyle = across(paint || '#f4c430');
@@ -498,7 +588,7 @@
         const pad = Math.ceil(60 * k) + 2;
         const w = Math.ceil(box.w * k) + pad;
         const h = Math.ceil(box.h * k) + pad;
-        const tool = o.tool === 'pen' ? 'pen' : 'pencil';
+        const tool = ['pen', 'marker', 'fountain'].indexOf(o.tool) !== -1 ? o.tool : 'pencil';
         const hand = scratchCanvas(0, w, h);
         hand.setTransform(k, 0, 0, k, -box.x * k, -box.y * k);
         if (emoji) emojiHand(hand, s, tool, o.ink);
@@ -536,13 +626,13 @@
             c.scale(size / TAP_UNIT, size / TAP_UNIT);
             c.rotate((o.angle || 0) - 0.15);
             tapping(c, s, o.press === undefined ? 1 : o.press);
-        } else if (o.style === 'realistic' && drawPhoto(c, o, size)) {
+        } else if (o.style === 'realistic' && o.tool === 'pen' && drawPhoto(c, o, size)) {
             // Photograph already drawn with its pen tip at the origin.
         } else {
-            drawHolding(c, s, o, size);
+            drawHolding(c, s, o.style === 'realistic' ? Object.assign({}, o, { style: 'sketch' }) : o, size);
         }
         c.restore();
     }
 
-    return { draw: draw, ready: function () { return Promise.all([photoReady, typingPhotoReady]).then(function (a) { return a.every(Boolean); }); }, pale: pale, SKINS: SKINS, TOOLS: TOOLS, STYLES: STYLES };
+    return { draw: draw, ready: function () { return Promise.all([photoReady, typingPhotoReady]).then(function (a) { return a.every(Boolean); }); }, pale: pale, SKINS: SKINS, TOOLS: TOOLS, STYLES: STYLES, PENS: PENS };
 }));

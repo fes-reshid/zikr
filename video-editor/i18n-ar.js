@@ -3,6 +3,30 @@
  * Add a row whenever new words appear in the editor; anything not listed stays in English.
  */
 window.REEL_AR = [
+    // Paper, pens and maths
+    ['📄 Paper — A4 lined, squared or graph…', '📄 ورق — A4 مسطّر أو مربعات أو بياني…'], ['Paper to write on', 'ورق للكتابة عليه'], ['Add paper', 'أضف الورق'],
+    ['A4 notebook paper behind your video — lined with a red margin, squared for maths, graph or dotted. Add a title written by hand (W) or a drawing (D) on top, and the hand writes on the paper.', 'ورق دفتر A4 خلف الفيديو — مسطّر بهامش أحمر، أو مربعات للرياضيات، أو بياني أو منقّط. أضف فوقه عنوانًا مكتوبًا باليد (W) أو رسمًا (D) فتكتب اليد على الورق.'],
+    ['Paper', 'الورق'], ['Lines', 'الأسطر'], ['Layout', 'التخطيط'], ['Desk', 'المكتب'], ['Punched holes', 'ثقوب التجليد'], ['Paper preview', 'معاينة الورق'],
+    ['Lined notebook (red margin)', 'دفتر مسطّر (هامش أحمر)'], ['Squared maths paper', 'ورق رياضيات مربعات'], ['Graph paper (mm)', 'ورق بياني (مم)'], ['Dotted paper', 'ورق منقّط'], ['Plain paper', 'ورق سادة'],
+    ['White', 'أبيض'], ['Recycled grey', 'رمادي معاد التدوير'], ['Cream', 'كريمي'], ['Yellow legal pad', 'دفتر أصفر'], ['Brown kraft', 'ورق كرافت بني'],
+    ['Fill the whole frame', 'يملأ الإطار كله'], ['A4 sheet on a desk', 'ورقة A4 على مكتب'], ['Wooden desk', 'مكتب خشبي'], ['Dark desk', 'مكتب داكن'], ['Light grey', 'رمادي فاتح'], ['Green board', 'لوح أخضر'],
+    ['Small', 'صغير'], ['Standard', 'عادي'], ['Big (for big writing)', 'كبير (للكتابة الكبيرة)'], ['Choose 1 to 3600 seconds.', 'اختر من 1 إلى 3600 ثانية.'],
+    ['Paper added behind your video. Press W for a title written by hand on it.', 'أُضيف الورق خلف الفيديو. اضغط W لعنوان مكتوب باليد عليه.'], ['The paper could not be made.', 'تعذّر صنع الورق.'], ['There is no room for the paper here.', 'لا مكان للورق هنا.'],
+    ['Hand with marker', 'يد بقلم تحديد'], ['Hand with fountain pen', 'يد بقلم حبر'], ['Marker hand', 'يد بقلم تحديد'], ['Fountain pen hand', 'يد بقلم حبر'], ['Marker colour', 'لون قلم التحديد'], ['Fountain pen colour', 'لون قلم الحبر'],
+    ['Black pen', 'قلم أسود'], ['Blue pen', 'قلم أزرق'], ['Red pen', 'قلم أحمر'], ['Green pen', 'قلم أخضر'], ['Purple pen', 'قلم بنفسجي'], ['Gold pen', 'قلم ذهبي'], ['Silver pen', 'قلم فضي'], ['White pen', 'قلم أبيض'],
+    ['Want a pencil, a marker or a fountain pen? Choose it under Hand.', 'تريد قلم رصاص أو قلم تحديد أو قلم حبر؟ اختره من «اليد».'],
+    ['Math', 'الرياضيات'], ['Math symbols & diagrams…', 'رموز ورسوم رياضية…'], ['Math symbols & diagrams', 'رموز ورسوم رياضية'],
+    ['Click symbols to build an equation, or pick a formula. Add it as a title, have the hand write it, or draw a diagram by hand — great on 📄 Paper.', 'انقر الرموز لتكوين معادلة أو اختر قانونًا. أضفها كعنوان، أو دع اليد تكتبها، أو ارسم شكلًا باليد — رائع على 📄 الورق.'],
+    ['Your equation', 'معادلتك'], ['Type or click symbols: A = πr²', 'اكتب أو انقر الرموز: A = πr²'], ['Ready-made formulas…', 'قوانين جاهزة…'], ['Ready-made formulas', 'قوانين جاهزة'],
+    ['Basic', 'أساسية'], ['Compare', 'مقارنة'], ['Powers & roots', 'القوى والجذور'], ['Fractions', 'الكسور'], ['Geometry', 'الهندسة'], ['Greek', 'يونانية'], ['Calculus', 'التفاضل والتكامل'], ['Sets & logic', 'المجموعات والمنطق'], ['Numbers', 'الأعداد'],
+    ['Diagram drawn by hand', 'شكل مرسوم باليد'], ['Diagram', 'الشكل'], ['Diagram colour', 'لون الشكل'], ['✎ Draw diagram', '✎ ارسم الشكل'],
+    ['Circle: centre, radius, diameter, chord', 'دائرة: المركز ونصف القطر والقطر والوتر'], ['Circle', 'دائرة'], ['Circle with radius', 'دائرة بنصف القطر'], ['Circle with diameter', 'دائرة بالقطر'],
+    ['Right-angled triangle', 'مثلث قائم الزاوية'], ['Triangle', 'مثلث'], ['Square', 'مربع'], ['Rectangle', 'مستطيل'], ['x–y axes (graph)', 'محوران س–ص (رسم بياني)'], ['Number line', 'خط الأعداد'], ['Angle', 'زاوية'], ['Parallel lines', 'خطان متوازيان'],
+    ['Update the selected title', 'حدّث العنوان المحدد'], ['Add as title', 'أضف كعنوان'], ['✍ Write it by hand', '✍ اكتبها باليد'], ['Title updated.', 'حُدّث العنوان.'],
+    ['Type an equation or click some symbols first.', 'اكتب معادلة أو انقر بعض الرموز أولًا.'], ['There is no room for a title here.', 'لا مكان لعنوان هنا.'], ['There is no room for the diagram here.', 'لا مكان للشكل هنا.'],
+    ['Press Play to watch the hand write your equation.', 'اضغط تشغيل لترى اليد تكتب معادلتك.'], ['Diagram added — press Play to watch the hand draw it. Move or resize it on the preview.', 'أُضيف الشكل — اضغط تشغيل لترى اليد ترسمه. حرّكه أو غيّر حجمه على المعاينة.'],
+    ['Area of a circle', 'مساحة الدائرة'], ['Circumference', 'محيط الدائرة'], ['Diameter', 'القطر'], ['Pythagoras', 'فيثاغورس'], ['Area of a triangle', 'مساحة المثلث'], ['Quadratic formula', 'القانون العام'],
+    ['Straight line', 'معادلة الخط المستقيم'], ['Angles in a triangle', 'زوايا المثلث'], ['Speed', 'السرعة'], ['Sum of 1 to n', 'مجموع 1 إلى n'], ['Area of a rectangle', 'مساحة المستطيل'], ['Volume of a cylinder', 'حجم الأسطوانة'],
     // Help menu and saving before closing
     ['Help & Tutorials (full page)', 'المساعدة والشروحات (صفحة كاملة)'], ['Tutorials', 'الشروحات'], ['Menu Reference', 'مرجع القوائم'], ['Guide & Keyboard Shortcuts', 'الدليل واختصارات لوحة المفاتيح'],
     ['Keyboard Shortcuts…', 'اختصارات لوحة المفاتيح…'], ['Install as an App…', 'التثبيت كتطبيق…'], ['More', 'المزيد'], ['Loading…', 'جارٍ التحميل…'],
@@ -133,7 +157,7 @@ window.REEL_AR = [
     ['Slide in', 'انزلاق'], ['Typewriter', 'آلة كاتبة'], ['Word by word', 'كلمة كلمة'], ['Handwriting', 'كتابة يدوية'], ['Set look…', 'اختر المظهر…'], ['Set motion…', 'اختر الحركة…'], ['Set animation…', 'اختر الحركة…'],
     ['Crossfade', 'تداخل'], ['Dip to black', 'خفوت إلى الأسود'], ['Push', 'دفع'], ['Wipe', 'مسح'], ['Slide up', 'انزلاق لأعلى'], ['Wipe from right', 'مسح من اليمين'], ['Circle reveal', 'كشف دائري'], ['Soft dissolve', 'ذوبان ناعم'],
     ['Gradient', 'تدرّج'], ['Soft glow', 'توهج ناعم'], ['Solid colour', 'لون واحد'],
-    ['No hand', 'بلا يد'], ['Hand with pen', 'يد بقلم'], ['Hand with pencil', 'يد بقلم رصاص'], ['Hand typing', 'يد تكتب على لوحة'], ['Realistic · black pen', 'واقعية · قلم أسود'], ['Emoji ✍️', 'رمز تعبيري ✍️'], ['Sketch', 'رسم تخطيطي'],
+    ['No hand', 'بلا يد'], ['Hand with pen', 'يد بقلم'], ['Hand with pencil', 'يد بقلم رصاص'], ['Hand typing', 'يد تكتب على لوحة'], ['Realistic · real hand', 'واقعية · يد حقيقية'], ['Emoji ✍️', 'رمز تعبيري ✍️'], ['Sketch', 'رسم تخطيطي'],
     ['Fine', 'رفيع'], ['Medium', 'متوسط'], ['Thick', 'سميك'], ['Real hand', 'يد حقيقية'], ['Emoji hand', 'يد رمز تعبيري'], ['Sketch hand', 'يد مرسومة'], ['Pencil hand', 'يد بقلم رصاص'],
     ['Small hand', 'يد صغيرة'], ['Medium hand', 'يد متوسطة'], ['Large hand', 'يد كبيرة'], ['Huge hand', 'يد ضخمة'],
 

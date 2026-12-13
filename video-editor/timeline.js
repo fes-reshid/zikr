@@ -78,7 +78,7 @@
     const TEXT_ANIMS = MOVES.concat(['typewriter', 'words', 'handwrite']);
     /** Entrances that reveal a title bit by bit, and so can show a hand doing it. */
     const REVEAL_ANIMS = ['typewriter', 'words', 'handwrite'];
-    const HAND_TOOLS = ['pen', 'pencil', 'finger'];
+    const HAND_TOOLS = ['pen', 'pencil', 'marker', 'fountain', 'finger'];
     /** How long a hand takes to leave once it has finished, in seconds. */
     const HAND_EXIT = 0.6;
 

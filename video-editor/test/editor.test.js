@@ -1165,7 +1165,15 @@ async function probeFile(page, bytes) {
         await page.evaluate((id) => window.Reel.select(id), written.id);
         // The pen's own colour, the sketch style, and the size.
         const GREEN = [0x2e, 0x7d, 0x32];
-        // The real-hand photo always has a black pen; the drawn styles take any colour.
+        // The real-hand photo's pen can be painted another colour; the drawn styles take any colour.
+        const PEN_RED = [170, 40, 38];
+        const redBefore = await countColour(handAt + span * 0.45, PEN_RED, 45);
+        await page.getByRole('button', { name: 'Red pen', exact: true }).click();
+        const redPen = await countColour(handAt + span * 0.45, PEN_RED, 45);
+        check('the real hand’s pen can be red, blue, gold…', (await project(page)).clips.find((c) => c.id === written.id).penColor === '#c8302c' && redPen > redBefore + 200,
+            redBefore + ' → ' + redPen);
+        await page.getByRole('button', { name: 'Black pen', exact: true }).click();
+        check('and black again', (await project(page)).clips.find((c) => c.id === written.id).penColor == null);
         await page.getByRole('combobox', { name: 'Hand style', exact: true }).selectOption('emoji');
         const greenBefore = await countColour(handAt + span * 0.45, GREEN, 40);
         await page.getByRole('combobox', { name: 'Pen colour', exact: true }).selectOption('own');
@@ -1960,6 +1968,59 @@ async function probeFile(page, bytes) {
         check('a PowerPoint saved here opens again as the same video', again.texts.includes('Welcome back') && again.texts.includes('A golden caption') && approx(again.len, 20, 0.05), JSON.stringify(again));
         fs.unlinkSync(ppPath);
         await pp.close();
+
+        /* --------------------------------------------- paper, pens and maths */
+        await page.evaluate(() => { document.querySelectorAll('.modal.generic').forEach((m) => m.remove()); window.ReelApp.apply(window.ReelApp.T.createProject({ width: 1080, height: 1920, fps: 30 })); window.ReelApp.seek(0); });
+        await menu(page, 'create', /Paper — A4/);
+        const paperBox = page.locator('.modal.generic');
+        check('Create ▸ Paper shows a preview of the paper', await paperBox.locator('canvas.paper-preview').isVisible());
+        await paperBox.getByLabel('Paper', { exact: true }).selectOption('lined');
+        await paperBox.getByLabel('Layout', { exact: true }).selectOption('sheet');
+        await paperBox.getByLabel('Length (s)', { exact: true }).fill('12');
+        await paperBox.getByRole('button', { name: 'Add paper' }).click();
+        await page.waitForSelector('.modal.generic', { state: 'detached', timeout: 20000 });
+        const framePx = (t, pts) => page.evaluate(async function (a) {
+            window.Reel.seek(a.t);
+            await new Promise((r) => setTimeout(r, 300));
+            window.Reel.drawFrame();
+            const c = document.getElementById('preview');
+            const g = c.getContext('2d');
+            return a.pts.map((q) => Array.from(g.getImageData(Math.round(q[0] * c.width), Math.round(q[1] * c.height), 1, 1).data.slice(0, 3)));
+        }, { t: t, pts: pts });
+        const paperClip = await page.evaluate(() => { const p = window.Reel.project; const c = p.clips.find((x) => x.type === 'media'); const m = c && p.media.find((x) => x.id === c.mediaId); return c && { name: m.name, track: c.track, start: c.start, duration: c.duration, lowest: window.ReelApp.T.lowestTrack(p, 'video').id }; });
+        const [deskPx, sheetPx] = await framePx(2, [[0.02, 0.02], [0.6, 0.5]]);
+        check('the paper is an A4 sheet on a wooden desk, behind everything, for as long as asked',
+            paperClip && /^Paper lined A4 sheet 1080x1920/.test(paperClip.name) && paperClip.track === paperClip.lowest && paperClip.start === 0 && paperClip.duration === 12 &&
+            deskPx[0] > deskPx[2] + 40 && sheetPx.every((v) => v > 200), JSON.stringify([paperClip, deskPx, sheetPx]));
+        await page.evaluate(() => window.ReelApp.seek(0));
+        await menu(page, 'tools', /Math symbols/);
+        const mathBox = page.locator('.modal.generic');
+        const eq = mathBox.getByRole('textbox', { name: 'Your equation' });
+        await eq.fill('A = r');
+        await eq.evaluate((i) => { i.setSelectionRange(4, 4); i.dispatchEvent(new Event('select')); });
+        await mathBox.getByRole('button', { name: 'pi π' }).click();
+        const afterPi = await eq.inputValue();
+        await eq.evaluate((i) => { i.setSelectionRange(i.value.length, i.value.length); i.dispatchEvent(new Event('select')); });
+        await mathBox.getByRole('button', { name: 'squared ²' }).click();
+        check('math symbols go into the equation where the cursor is', afterPi === 'A = πr' && await eq.inputValue() === 'A = πr²', afterPi + ' / ' + await eq.inputValue());
+        await mathBox.getByRole('button', { name: '✍ Write it by hand' }).click();
+        await page.waitForSelector('.modal.generic', { state: 'detached', timeout: 20000 });
+        const eqClip = await page.evaluate(() => window.Reel.project.clips.find((c) => c.type === 'text'));
+        check('the equation becomes a title the hand writes', eqClip && eqClip.text === 'A = πr²' && eqClip.anim === 'handwrite' && eqClip.hand === 'pen' && eqClip.start === 0, JSON.stringify(eqClip));
+        await menu(page, 'tools', /Math symbols/);
+        await page.locator('.modal.generic').getByLabel('Diagram', { exact: true }).selectOption('circle-parts');
+        await page.locator('.modal.generic').getByRole('button', { name: '✎ Draw diagram' }).click();
+        await page.waitForSelector('.modal.generic', { state: 'detached', timeout: 20000 });
+        const diag = await page.evaluate(() => window.Reel.project.clips.find((c) => c.type === 'draw'));
+        // The top of the circle, clear of the equation in the middle.
+        const diagInk = await framePx(diag ? diag.start + diag.animDuration + 0.3 : 5, [[0.5, 0.5 - 0.34 * 1080 / 1920]]);
+        check('a circle with its centre, radius, diameter and chord is drawn by hand at the playhead', diag && diag.strokes.length === 5 && diag.anim === 'draw' && diag.start === 0 &&
+            diag.track !== eqClip.track && diagInk[0][2] > diagInk[0][0] + 60, JSON.stringify([diag && diag.strokes.length, diagInk]));
+        await page.evaluate((id) => window.Reel.select(id), diag.id);
+        await page.getByRole('combobox', { name: 'Hand', exact: true }).selectOption('marker');
+        const marker = await page.evaluate((id) => window.Reel.project.clips.find((c) => c.id === id), diag.id);
+        check('the hand can hold a marker or a fountain pen', marker.hand === 'marker' && marker.handStyle === 'sketch' &&
+            await page.getByRole('combobox', { name: 'Hand', exact: true }).locator('option[value="fountain"]').count() === 1, marker.hand + ' ' + marker.handStyle);
 
         /* ------------------------------------------------- first-visit tour */
         const tourCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });

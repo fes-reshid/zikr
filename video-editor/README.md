@@ -86,6 +86,8 @@ Keyboard shortcuts and a user guide are in [help.html](help.html).
 | `captions.js` | Auto captions (Whisper), captions timed from a pasted text, and subtitle import/export |
 | `occasions.js`, `reframe.js`, `speak.js` + `speak-worker.js`, `mobile.js` | Occasion videos, auto-reframe, Read aloud, the phone layout |
 | `slides.js` | PowerPoint in and out: reading .pptx (pure, DOMParser) and writing .pptx (pure, unit tested), and the editor's open and save dialogs |
+| `paper.js` | Paper to write on: A4 lined, squared, graph, dotted or plain paper, filling the frame or as a sheet on a desk, painted on a canvas and added behind everything (layout maths unit tested) |
+| `math.js` | Tools ▸ Math: a symbol palette and ready-made formulas for equations, written by hand or as titles, and diagrams (circle parts, triangles, axes, number line…) that the hand draws (unit tested) |
 | `ai.js` | The AI video maker: the planner (pure, unit tested) and the builder that makes the video with the editor's tools |
 | `pauses.js` | Sync to the voice: pictures on the pauses, cut at pauses, jump cuts |
 | `transcribe-worker.js` | The Whisper worker, shared with the audio editor |
