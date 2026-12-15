@@ -3160,17 +3160,23 @@
         if (!H) return [];
         const hand = tools.indexOf(clip.hand) !== -1 ? clip.hand : 'none';
         const realistic = clip.handStyle === 'realistic';
+        // Each pick is remembered for the next handwritten title.
+        const keep = function (p) { rememberWritingHand(T.getClip(p, clip.id)); return p; };
         const out = [chooser('Hand', hand, [['none', 'No hand']].concat(tools.map((k) => [k, H.TOOLS[k]])),
-            (v) => T.updateClip(state.project, clip.id, { hand: v, handStyle: v !== 'pen' && v !== 'finger' && v !== 'dip' && realistic ? 'sketch' : clip.handStyle }))];
+            (v) => keep(T.updateClip(state.project, clip.id, { hand: v, handStyle: v !== 'pen' && v !== 'finger' && v !== 'dip' && realistic ? 'sketch' : clip.handStyle })))];
         if (hand === 'none') return out;
         const styles = hand === 'finger'
             ? [['realistic', 'Real hand · typing finger'], ['emoji', 'Illustrated typing hand']]
             : Object.keys(H.STYLES).map((k) => [k, H.STYLES[k]]);
         const chosenStyle = hand === 'finger' ? (clip.handStyle === 'realistic' ? 'realistic' : 'emoji') : (H.STYLES[clip.handStyle] ? clip.handStyle : 'emoji');
         out.push(chooser('Hand style', chosenStyle, styles,
-            (v) => T.updateClip(state.project, clip.id, { handStyle: v, hand: v === 'realistic' && hand !== 'finger' && hand !== 'dip' ? 'pen' : hand })));
+            (v) => keep(T.updateClip(state.project, clip.id, { handStyle: v, hand: v === 'realistic' && hand !== 'finger' && hand !== 'dip' ? 'pen' : hand }))));
         if (!realistic) out.push(chooser('Skin', H.SKINS[clip.handSkin] ? clip.handSkin : 'yellow', Object.keys(H.SKINS).map((k) => [k, H.SKINS[k].label]),
-            (v) => T.updateClip(state.project, clip.id, { handSkin: v })));
+            (v) => keep(T.updateClip(state.project, clip.id, { handSkin: v }))));
+        if (clip.type === 'text' && clip.anim === 'handwrite' && hand !== 'finger' && state.project.clips.some((c) => c.id !== clip.id && c.type === 'text' && c.anim === 'handwrite' && c.hand !== 'none')) {
+            out.push(el('div', { className: 'row-buttons' }, [button('Use this hand for all handwritten titles', function () { handForAll(clip); })]));
+        }
+        if (clip.type === 'text' && clip.anim === 'handwrite' && hand !== 'finger') out.push(el('p', { className: 'hint', text: 'New handwritten titles use the hand you chose last, so you only choose it once.' }));
         out.push(slider(clip, 'Hand size', (c) => Math.round((c.handSize || 1) * 100), (v) => ({ handSize: v / 100 }), { min: 20, max: 400, step: 5, show: pct }));
         out.push(el('div', { className: 'row-buttons' }, [
             button('Small', () => apply(T.updateClip(state.project, clip.id, { handSize: .6 }))),
@@ -3180,7 +3186,7 @@
         if (clip.anim === 'handwrite') out.push(slider(clip, 'Write time', c => c.writeDuration || c.duration * .75,
             v => ({ writeDuration: v }), { min: .5, max: Math.max(.5,clip.duration*.9), step: .1, show: secs }));
         out.push(el('p', { className: 'hint', text: 'Hand size changes only the hand, not the text. Preview and exported video use the same size.' }));
-        if (hand === 'dip') out.push(el('p', { className: 'hint', text: 'Like writing in the old days: the pen dips into the ink pot before it writes and again whenever its ink runs low, and the letters get a little paler before each dip. Add a Writing sound to hear the reed scratch and the dips.' }));
+        if (hand === 'dip') out.push(el('p', { className: 'hint', text: 'Like the scholars of old: the feather quill dips into the ink pot before it writes and again whenever its ink runs low, and the letters get a little paler before each dip. Add the Quill writing sound to hear the nib scratch and the dips.' }));
         if (hand === 'pen' && realistic) {
             // The photographed pen, black or painted another colour.
             const now = (clip.penColor || '#1b1b1d').toLowerCase();
@@ -3294,7 +3300,7 @@
                 control('Text', area),
                 // Right under the text, where it is easy to find on a phone too.
                 el('div', { className: 'row-buttons' }, [
-                    button('✍ Write by hand', function () { apply(T.updateClip(state.project, clip.id, { anim: 'handwrite', hand: 'pen', handStyle: 'realistic' })); },
+                    button('✍ Write by hand', function () { apply(T.updateClip(state.project, clip.id, Object.assign({ anim: 'handwrite' }, writingHand()))); },
                         { title: 'The title is written out by a hand holding a pen (add a sound under Animation ▸ Writing sound)' }),
                     button('⌨ Type with real hand', function () { apply(T.updateClip(state.project, clip.id, { anim: 'typewriter', hand: 'finger', handStyle: 'realistic', handSkin: 'medium' })); },
                         { title: 'The title is typed letter by letter by a real tapping finger (add a sound under Animation ▸ Writing sound)' })
@@ -3334,7 +3340,7 @@
                     button('Chalk', function () { writingSound(clip.id, 'chalk'); }, { title: 'Chalk on a board, one stroke as each letter appears' }),
                     button('Pencil', function () { writingSound(clip.id, 'pencil'); }, { title: 'Pencil on paper, one stroke as each letter appears' }),
                     button('Keys', function () { writingSound(clip.id, 'typing'); }, { title: 'Keyboard typing, one key as each letter appears' }),
-                    button('Reed pen', function () { writingSound(clip.id, 'quill'); }, { title: 'A reed pen scratching on paper, with the clink of each dip in the ink pot' })
+                    button('Quill', function () { writingSound(clip.id, 'quill'); }, { title: 'A feather quill scratching on paper, with the clink of each dip in the ink pot' })
                 ])) : null
             ].concat(writingSoundControls(clip), [
                 clip.anim && T.MOVES.indexOf(clip.anim) !== -1
@@ -3763,7 +3769,7 @@
             return el('div', { className: 'row-buttons' }, [button('✋ Remove hand', function () { removeHand(clip.id); }, { title: 'Take the hand out of the video; the writing stays' })]);
         }
         if (!reveals) return null;
-        const back = clip.type === 'draw' ? { hand: 'pen' } : (clip.anim === 'handwrite' ? { hand: 'pen', handStyle: 'realistic' } : { hand: 'finger', handStyle: 'realistic', handSkin: clip.handSkin || 'medium' });
+        const back = clip.type === 'draw' ? { hand: 'pen' } : (clip.anim === 'handwrite' ? writingHand() : { hand: 'finger', handStyle: 'realistic', handSkin: clip.handSkin || 'medium' });
         return el('div', { className: 'row-buttons' }, [button('✋ Add hand', function () { apply(T.updateClip(state.project, clip.id, back)); }, { title: 'Show a hand writing it again' })]);
     }
 
@@ -3792,13 +3798,52 @@
             el('div', { className: 'row-buttons' }, [button('✕ Remove sound', function () { apply(T.deleteClips(state.project, ids, false)); toast('Writing sound removed.'); }, { title: 'Take the writing sound off this title' })])];
     }
 
+    /*
+     * The writing hand is remembered: once you pick a hand (a feather quill,
+     * say) for a handwritten title, every new handwritten title uses it too.
+     */
+    const HAND_PREF = 'reel.writingHand';
+    function writingHand() {
+        const out = { hand: 'pen', handStyle: 'realistic' };
+        try {
+            const v = JSON.parse(storage((s) => s.getItem(HAND_PREF)) || 'null');
+            if (v && T.HAND_TOOLS.indexOf(v.hand) !== -1 && v.hand !== 'finger') {
+                out.hand = v.hand;
+                if (['realistic', 'emoji', 'sketch'].indexOf(v.handStyle) !== -1) out.handStyle = v.handStyle;
+                if (typeof v.handSkin === 'string') out.handSkin = v.handSkin;
+                if (/^#[0-9a-f]{6}$/i.test(v.penColor || '')) out.penColor = v.penColor;
+            }
+        } catch (err) { /* the default hand */ }
+        return out;
+    }
+    function rememberWritingHand(clip) {
+        if (!clip || clip.type !== 'text' || clip.anim !== 'handwrite' || T.HAND_TOOLS.indexOf(clip.hand) === -1 || clip.hand === 'finger') return;
+        const v = { hand: clip.hand, handStyle: clip.handStyle || 'emoji' };
+        if (clip.handSkin) v.handSkin = clip.handSkin;
+        if (clip.penColor) v.penColor = clip.penColor;
+        storage((s) => s.setItem(HAND_PREF, JSON.stringify(v)));
+    }
+    /** The writing hand settings of `clip`, for every handwritten title in the project — one undo step. */
+    function handForAll(clip) {
+        const patch = { hand: clip.hand, handStyle: clip.handStyle, handSkin: clip.handSkin, penColor: clip.penColor || null };
+        let p = state.project;
+        let n = 0;
+        p.clips.forEach(function (c) {
+            if (c.type !== 'text' || c.anim !== 'handwrite' || c.id === clip.id || c.hand === 'none') return;
+            p = T.updateClip(p, c.id, patch);
+            n += 1;
+        });
+        if (n && apply(p)) toast('All ' + (n + 1) + ' handwritten titles now use this hand.');
+        else toast('This is the only handwritten title.');
+    }
+
     function writingSound(id, kind) {
         if (!window.ReelSounds || !window.ReelSounds.addWritingSound) return;
         window.ReelSounds.addWritingSound(id, kind).catch(function (err) { toast(err.message); });
     }
 
     function addHandwrittenTitle() {
-        addTitle({ anim: 'handwrite', hand: 'pen', handStyle: 'realistic', font: 'hand', bold: false, writeDuration: 3.5 });
+        addTitle(Object.assign({ anim: 'handwrite', font: 'hand', bold: false, writeDuration: 3.5 }, writingHand()));
         toast('Type your words, then press Play to watch the hand write them.');
     }
 
@@ -5382,6 +5427,8 @@
         /** Adds a command to the Tools menu: { section, label, run }. */
         addTool: function (tool) { tools.push(tool); },
         removeHand: removeHand,
+        /** The writing hand to give a new handwritten title: the one chosen last. */
+        writingHand: writingHand,
         /** A project with a new drawing of `strokes` at `at` on a free titles track: { project, id }, or null. */
         placeDrawing: placeDrawing,
         /**

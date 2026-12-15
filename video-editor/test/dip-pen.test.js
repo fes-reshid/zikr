@@ -49,7 +49,7 @@ test('other hands write as before', () => {
     assert.ok(Math.abs(a.reveal - 0.5) < 1e-9);
 });
 
-test('a reed pen sound has the scratch of the nib and the clink of each dip', () => {
+test('a feather quill sound has the scratch of the nib and the clink of each dip', () => {
     const quiet = S.writingSound('quill', 2, [], []);
     const dipped = S.writingSound('quill', 2, [], [0.2]);
     const written = S.writingSound('quill', 2, [0.5, 0.6, 0.7], []);

@@ -152,7 +152,7 @@
                 track = T.getTrack(p, id);
             }
             const clip = Object.assign(T.textClip(track.id, app.state.time), { text: text },
-                byHand ? { anim: 'handwrite', hand: 'pen', handStyle: 'realistic', font: 'hand', bold: false, color: '#1f2f86', writeDuration: Math.min(6, 1.5 + text.length * 0.12) } : null);
+                byHand ? Object.assign({ anim: 'handwrite', hand: 'pen', handStyle: 'realistic' }, app.writingHand ? app.writingHand() : {}, { font: 'hand', bold: false, color: '#1f2f86', writeDuration: Math.min(6, 1.5 + text.length * 0.12) }) : null);
             const next = T.addClip(p, clip);
             if (next === p) return null;
             app.apply(next);

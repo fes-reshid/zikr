@@ -1208,7 +1208,7 @@
      * come together.
      */
     /**
-     * A reed or dip pen has to go back to its ink pot: `count` times in all,
+     * A feather quill has to go back to its ink pot: `count` times in all,
      * the first before the first letter, about every 14 letters. `pause` is the
      * share of each round spent at the pot (about 0.7 s a dip).
      */

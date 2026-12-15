@@ -13,8 +13,8 @@
  * Its point — the tool's tip or the fingertip — is placed exactly at (x, y).
  *
  * `ReelHands.draw(ctx, { x, y, size, tool, style, skin, ink, pen, press, angle })`
- *   tool   'pen', 'pencil', 'marker', 'fountain' (a fountain pen), 'dip' (a reed
- *          pen dipped in an ink pot, as in the old days) or 'finger';
+ *   tool   'pen', 'pencil', 'marker', 'fountain' (a fountain pen), 'dip' (a
+ *          feather quill dipped in an ink pot, as scholars wrote) or 'finger';
  *          the photographed hand holds a pen, so the others are drawn
  *   style  'emoji' (the default) or 'sketch'
  *   size   how long the pen or pencil is, in pixels (the hand is a little
@@ -43,11 +43,11 @@
         dark: { label: 'Dark', fill: '#7d4f30', hi: '#96654a', lo: '#56321c', shade: '#653d24', line: '#3b2212', ink: '#170c05' },
         outline: { label: 'Line art', fill: '#ffffff', hi: '#ffffff', lo: '#e4e4e4', shade: '#c8c8c8', line: '#1a1a1a', ink: '#141414', outlined: true }
     };
-    const TOOLS = { pen: 'Hand with pen', pencil: 'Hand with pencil', marker: 'Hand with marker', fountain: 'Hand with fountain pen', dip: 'Reed pen and ink pot (dips and writes)', finger: 'Hand typing' };
+    const TOOLS = { pen: 'Hand with pen', pencil: 'Hand with pencil', marker: 'Hand with marker', fountain: 'Hand with fountain pen', dip: 'Feather quill and ink pot (dips and writes)', finger: 'Hand typing' };
     // Colours for the photographed pen, which is black in the photograph.
     const PENS = { '#1b1b1d': 'Black pen', '#2a56c6': 'Blue pen', '#c8302c': 'Red pen', '#1f8a4c': 'Green pen', '#6a3fb5': 'Purple pen', '#c9a23a': 'Gold pen', '#b8bec6': 'Silver pen', '#f2f2f2': 'White pen' };
-    // The colour of a reed pen, for the photographed hand holding one.
-    const REED = '#9a6a35';
+    // The colour of a quill's shaft, for the photographed hand holding one.
+    const QUILL = '#efe6d2';
     const STYLES = { realistic: 'Realistic · real hand', emoji: 'Emoji ✍️', sketch: 'Sketch' };
     // Same-origin transparent asset; safe to composite into exported video.
     let photo = null, photoPlate = null, typingPhoto = null;
@@ -85,9 +85,22 @@
             fade.addColorStop(0, 'rgba(0,0,0,0)'); fade.addColorStop(1, 'rgba(0,0,0,1)');
             g.fillStyle = fade; g.fillRect(w*.8, 0, w*.2, w);
         }
-        const plate = recoloured(photoPlate, o.pen);
+        const plate = recoloured(photoPlate, o.pen, o.quill ? 0.735 : 0);
         const width = size / 0.72;
         c.rotate(o.angle || 0);
+        if (o.quill) {
+            // The pen's end above the hand is taken away and a feather drawn
+            // behind the hand along the same line (tip to cap: 0.53, -0.51 of `width`).
+            const len = Math.hypot(0.5276, 0.511) * width;
+            c.save();
+            c.rotate(Math.atan2(-0.511, 0.5276));
+            c.shadowColor = 'rgba(0,0,0,.14)';
+            c.shadowBlur = size * .03;
+            c.shadowOffsetX = size * .015;
+            c.shadowOffsetY = size * .03;
+            feather(c, len * 0.74, len * 1.95, len * 0.17, false);
+            c.restore();
+        }
         c.shadowColor = 'rgba(0,0,0,.16)';
         c.shadowBlur = size * .025;
         c.shadowOffsetX = size * .012;
@@ -101,10 +114,11 @@
      * colourless pixels along its length change, keeping their light and
      * shade, so the hand, the metal tip and the shadows stay as they are.
      */
-    function recoloured(plate, hex) {
+    function recoloured(plate, hex, cut) {
         const m = /^#([0-9a-f]{6})$/i.exec(hex || '');
-        if (!m || hex.toLowerCase() === '#1b1b1d') return plate;
-        if (penPlates.has(hex)) return penPlates.get(hex);
+        if (!m || (hex.toLowerCase() === '#1b1b1d' && !cut)) return plate;
+        const key = hex + (cut ? '/' + cut : '');
+        if (penPlates.has(key)) return penPlates.get(key);
         const w = plate.width, h = plate.height, k = w / 768;
         const out = document.createElement('canvas');
         out.width = w; out.height = h;
@@ -123,6 +137,8 @@
             const r = d[i], gr = d[i + 1], b = d[i + 2];
             const lum = 0.299 * r + 0.587 * gr + 0.114 * b, ch = Math.max(r, gr, b) - Math.min(r, gr, b);
             if (lum > 165 || ch > 34 || (lum > 105 && ch > 18)) continue;
+            // Past `cut` along the pen (above the hand), the pen is taken away.
+            if (cut && t > cut) { d[i + 3] = 0; continue; }
             const f = 0.42 + 0.9 * Math.min(1, lum / 75), hi = Math.max(0, (lum - 70) / 45) * 90;
             const wgt = ch < 22 ? 1 : (34 - ch) / 12;
             d[i] = r + (Math.min(255, tr * f + hi) - r) * wgt;
@@ -130,7 +146,7 @@
             d[i + 2] = b + (Math.min(255, tb * f + hi) - b) * wgt;
         }
         g.putImageData(img, x0, y0);
-        penPlates.set(hex, out);
+        penPlates.set(key, out);
         return out;
     }
 
@@ -346,6 +362,64 @@
         return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.82;
     }
 
+    /**
+     * A feather's vane lying along +x from `a` to `b`, about `wide` from its
+     * shaft at the widest, with fine barbs sweeping towards its tip. `outline`
+     * draws it as line art (the sketch hand).
+     */
+    function feather(c, a, b, wide, outline) {
+        const L = b - a;
+        const at = (f) => a + L * f;
+        const up = wide, down = wide * 0.66;
+        const p = new Path2D();
+        p.moveTo(a, 0);
+        p.bezierCurveTo(at(0.18), -up * 0.5, at(0.42), -up * 1.04, at(0.72), -up * 0.97);
+        p.bezierCurveTo(at(0.9), -up * 0.88, b, -up * 0.42, b + L * 0.02, -up * 0.04);
+        p.bezierCurveTo(b - L * 0.04, down * 0.45, at(0.84), down * 0.98, at(0.6), down);
+        p.bezierCurveTo(at(0.34), down * 1.02, at(0.14), down * 0.5, a, 0);
+        c.save();
+        const g = c.createLinearGradient(a, 0, b, 0);
+        g.addColorStop(0, '#e4ddd0');
+        g.addColorStop(0.35, '#fbf8f1');
+        g.addColorStop(0.8, '#f3ead8');
+        g.addColorStop(1, '#cbb48a');
+        c.fillStyle = g;
+        c.fill(p);
+        c.save();
+        c.clip(p);
+        // The barbs, and a soft shade along the lower half.
+        c.lineCap = 'round';
+        c.lineWidth = Math.max(0.6, wide * 0.022);
+        c.strokeStyle = 'rgba(120,98,66,.3)';
+        for (let f = 0.03; f < 1; f += 0.03) {
+            const x = at(f);
+            c.beginPath(); c.moveTo(x, 0); c.quadraticCurveTo(x + L * 0.04, -up * 0.5, x + L * 0.11, -up * 1.15); c.stroke();
+            c.beginPath(); c.moveTo(x, 0); c.quadraticCurveTo(x + L * 0.04, down * 0.5, x + L * 0.11, down * 1.15); c.stroke();
+        }
+        const shade = c.createLinearGradient(0, 0, 0, down);
+        shade.addColorStop(0, 'rgba(90,70,40,.12)');
+        shade.addColorStop(1, 'rgba(90,70,40,0)');
+        c.fillStyle = shade;
+        c.fillRect(a, 0, L * 1.05, down * 1.1);
+        // Two little splits in the vane, as real feathers have.
+        c.strokeStyle = 'rgba(255,255,255,.9)';
+        c.lineWidth = Math.max(0.8, wide * 0.05);
+        [[0.5, -1], [0.7, 1]].forEach(function (k) {
+            const x = at(k[0]);
+            c.beginPath(); c.moveTo(x + L * 0.02, k[1] * (k[1] < 0 ? up : down) * 0.35); c.lineTo(x + L * 0.12, k[1] * (k[1] < 0 ? up : down) * 1.1); c.stroke();
+        });
+        c.restore();
+        c.lineJoin = 'round';
+        c.strokeStyle = outline ? '#1e1e1e' : 'rgba(110,88,58,.5)';
+        c.lineWidth = outline ? Math.max(1, wide * 0.06) : Math.max(0.7, wide * 0.03);
+        c.stroke(p);
+        // The shaft running up the middle to the very tip.
+        c.strokeStyle = outline ? '#1e1e1e' : 'rgba(150,128,96,.9)';
+        c.lineWidth = Math.max(0.8, wide * (outline ? 0.06 : 0.05));
+        c.beginPath(); c.moveTo(a - L * 0.04, 0); c.quadraticCurveTo(at(0.6), -up * 0.05, b + L * 0.015, -up * 0.04); c.stroke();
+        c.restore();
+    }
+
     /** The pencil or pen, lying to the right of its tip at (0, 0). */
     function writingTool(c, tool, ink) {
         const LW = 5;
@@ -373,12 +447,10 @@
             return;
         }
         if (tool === 'dip') {
-            // A reed pen (qalam): a cut, ink-darkened nib and a long tapering reed with its joints.
-            c.fillStyle = paintable ? ink : '#151515'; c.beginPath(); c.moveTo(0, 0); c.lineTo(26, -8); c.lineTo(30, 7); c.closePath(); c.fill(); c.stroke();
-            c.fillStyle = '#d2a868'; c.beginPath(); c.moveTo(24, -9); c.quadraticCurveTo(60, -15, 110, -15); c.lineTo(110, 15); c.quadraticCurveTo(60, 13, 30, 8); c.closePath(); c.fill(); c.stroke();
-            c.fillStyle = '#b98a4c'; c.beginPath(); c.moveTo(110, -15); c.lineTo(590, -19); c.quadraticCurveTo(612, -19, 612, 0); c.quadraticCurveTo(612, 19, 590, 19); c.lineTo(110, 15); c.closePath(); c.fill(); c.stroke();
-            c.lineWidth = 3; [250, 420].forEach(function (x) { c.beginPath(); c.moveTo(x, -18); c.lineTo(x, 18); c.stroke(); }); c.lineWidth = LW;
-            c.fillStyle = 'rgba(255,255,255,.28)'; c.fillRect(116, -12, 470, 5);
+            // A feather quill: an inked nib, a bare shaft and the feather.
+            c.fillStyle = paintable ? ink : '#151515'; c.beginPath(); c.moveTo(0, 0); c.lineTo(28, -7); c.lineTo(30, 7); c.closePath(); c.fill(); c.stroke();
+            c.fillStyle = '#efe6d2'; c.beginPath(); c.moveTo(26, -8); c.lineTo(600, -6); c.lineTo(600, 6); c.lineTo(28, 8); c.closePath(); c.fill(); c.stroke();
+            feather(c, 215, 628, 70, true);
             return;
         }
         if (tool === 'pen') {
@@ -531,15 +603,12 @@
             return;
         }
         if (tool === 'dip') {
-            // The reed pen: a cut nib wet with ink, then the reed with two joints.
+            // A feather quill: an inked nib, a bare shaft and the feather.
             c.fillStyle = paint || '#151515';
-            c.beginPath(); c.moveTo(0, 0); c.lineTo(30, -9); c.lineTo(34, 8); c.closePath(); c.fill();
-            c.fillStyle = across('#d8ae6c');
-            c.beginPath(); c.moveTo(28, -10); c.quadraticCurveTo(60, -r, 100, -r); c.lineTo(100, r); c.quadraticCurveTo(60, r - 2, 34, 9); c.closePath(); c.fill();
-            c.fillStyle = across('#bf8f50');
-            c.beginPath(); c.moveTo(100, -r); c.lineTo(len - r, -r - 2); c.arc(len - r, 0, r + 2, -Math.PI / 2, Math.PI / 2); c.lineTo(100, r); c.closePath(); c.fill();
-            c.fillStyle = across('#9c7038');
-            [len * 0.45, len * 0.72].forEach(function (x) { c.fillRect(x, -r - 2, 7, r * 2 + 4); });
+            c.beginPath(); c.moveTo(0, 0); c.lineTo(30, -8); c.lineTo(33, 8); c.closePath(); c.fill();
+            c.fillStyle = across('#f1e8d4');
+            c.beginPath(); c.moveTo(28, -9); c.lineTo(len, -6); c.lineTo(len, 6); c.lineTo(31, 9); c.closePath(); c.fill();
+            feather(c, len * 0.36, len * 1.02, r * 3.4, false);
             return;
         }
         if (tool === 'pencil') {
@@ -650,8 +719,8 @@
             c.scale(size / TAP_UNIT, size / TAP_UNIT);
             c.rotate((o.angle || 0) - 0.15);
             tapping(c, s, o.press === undefined ? 1 : o.press);
-        } else if (o.style === 'realistic' && o.tool === 'dip' && drawPhoto(c, Object.assign({}, o, { pen: o.pen || REED }), size)) {
-            // The photographed hand, its pen painted the colour of a reed.
+        } else if (o.style === 'realistic' && o.tool === 'dip' && drawPhoto(c, Object.assign({}, o, { pen: QUILL, quill: true }), size)) {
+            // The photographed hand holding a feather quill.
         } else if (o.style === 'realistic' && o.tool === 'pen' && drawPhoto(c, o, size)) {
             // Photograph already drawn with its pen tip at the origin.
         } else {

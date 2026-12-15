@@ -80,7 +80,7 @@
     const CHALK = {
         chalk: ['Chalk writing on a board', 3], chalktap: ['Chalk tap', 0.4], eraser: ['Board eraser', 1.6], pencil: ['Pencil writing', 3]
     };
-    const WRITING = { chalk: 'Chalk on a board', pencil: 'Pencil on paper', typing: 'Keyboard typing', quill: 'Reed pen and ink pot' };
+    const WRITING = { chalk: 'Chalk on a board', pencil: 'Pencil on paper', typing: 'Keyboard typing', quill: 'Feather quill and ink pot' };
     function info(kind) { return EFFECTS[kind] || ANIMALS[kind] || WATER[kind] || CHALK[kind] || null; }
     function label(kind) { return RECORDED_LABELS[kind] || NATURE[kind] || (info(kind) || [kind])[0]; }
 
@@ -599,7 +599,7 @@
         });
     }
 
-    /** One stroke of a reed or dip pen: a dry, catching scratch of the nib on paper. */
+    /** One stroke of a feather quill: a dry, catching scratch of the nib on paper. */
     function nib(out, at, dur, r, noise) {
         const band = svf();
         const body = svf();
@@ -627,7 +627,7 @@
     /**
      * A writing sound timed to a title: one chalk or pencil stroke, or one key
      * press, at each moment in `times` (seconds), `seconds` long overall.
-     * A reed pen (`quill`) also dips into its pot at each moment in `dips`.
+     * A feather quill (`quill`) also dips into its pot at each moment in `dips`.
      */
     function writingSound(kind, seconds, times, dips) {
         const len = Math.max(0.3, seconds || 2);

@@ -38,7 +38,7 @@
         {id:'eid',name:'Eid greetings',tag:'EID',theme:'emerald',title:'Eid Mubarak',subtitle:'Wishing you and your family joy and peace',lines:['Celebrate with grateful hearts','Share the joy with family and neighbours'],motif:'sparkles'},
         {id:'class',name:'Islamic class invitation',tag:'ONLINE CLASS',theme:'paper',title:'Learn together. Grow together.',subtitle:'Add your course, teacher and registration details',lines:['Class time: add your day and time','Register: add your contact or website'],motif:'book'},
         {id:'lesson',name:'My Islamic lesson',tag:'LESSON INTRO',theme:'sky',title:'Bismillah — let’s begin',subtitle:'Add your lesson topic here',lines:['Today we will learn…','Think, practise and share what you learned'],hand:true,motif:'star'},
-        {id:'old-letter',name:'Written with a reed pen',tag:'INK & QALAM',theme:'paper',title:'Bismillah — in the name of Allah',subtitle:'Written the old way: a reed pen dipped in ink.',lines:['“Read, in the name of your Lord” — Qur’an 96:1','Write it down, so it is not forgotten'],hand:true,dip:true,motif:'book'},
+        {id:'old-letter',name:'Written with a feather quill',tag:'QUILL & INK',theme:'paper',title:'Bismillah — in the name of Allah',subtitle:'Written the old way: a feather quill dipped in ink.',lines:['“Read, in the name of your Lord” — Qur’an 96:1','Write it down, so it is not forgotten'],hand:true,dip:true,motif:'book'},
         {id:'whiteboard',name:'The whiteboard',tag:'HANDWRITING',theme:'paper',title:'Every good deed matters',subtitle:'A small lesson. A lasting difference.',lines:['Begin with a kind word','Follow it with a helping hand'],hand:true},
         {id:'reminder',name:'A moment to reflect',tag:'REMINDER',theme:'emerald',title:'Pause. Reflect. Be grateful.',subtitle:'Make room for what matters.',lines:['Notice the blessings around you','Share one kindness today']},
         {id:'lyrics',name:'Words from the heart',tag:'NASHEED LYRICS',theme:'midnight',title:'A grateful heart',subtitle:'Original words, ready for your voice.',lyrics:true},
@@ -118,8 +118,8 @@
         if(!ids.length) throw new Error('Could not open the background.');
         return ids[0];
     }
-    function addTitle(p,track,start,text,patch){
-        const c=Object.assign(T.textClip(track,start,text),{font:'marcellus',fontSize:52,bold:false,fadeIn:.25,fadeOut:.3,anim:'rise',animDuration:.7},patch);
+    function addTitle(p,track,start,text,patch,extra){
+        const c=Object.assign(T.textClip(track,start,text),{font:'marcellus',fontSize:52,bold:false,fadeIn:.25,fadeOut:.3,anim:'rise',animDuration:.7},patch,extra||null);
         return T.addClip(p,c);
     }
     // The nature sound that suits each design, under the whole template.
@@ -190,7 +190,7 @@
             const bg=Object.assign(T.clipFromMedia(T.getMedia(p,mediaId),bgTrack.id,at),{duration:scene,fit:'cover',transition:i?{type:'crossfade',duration:.8}:null});
             p=T.addClip(p,bg);
             p=addTitle(p,titleTrack.id,at,text,{duration:scene,y:.44,fontSize:portrait?34:58,color:palette.ink,shadow:false,
-                font:T.isArabic(text)?'amiri':item.hand?'hand':kit?kit.font:'marcellus',anim:item.hand?'handwrite':(item.anim||'rise'),hand:item.hand?(item.dip?'dip':'pen'):'none',handStyle:'realistic',writeDuration:4.4,handSize:1});
+                font:T.isArabic(text)?'amiri':item.hand?'hand':kit?kit.font:'marcellus',anim:item.hand?'handwrite':(item.anim||'rise'),hand:item.hand?(item.dip?'dip':'pen'):'none',handStyle:'realistic',writeDuration:4.4,handSize:1},item.hand&&!item.dip&&app.writingHand?app.writingHand():null);
             p=addTitle(p,detailTrack.id,at,i===0?(options.subtitle.trim()||item.subtitle):['','One small action can make a difference.','Create something worth sharing.'][i],
                 {duration:scene,y:.69,font:'sans',fontSize:portrait?14:23,color:palette.ink,shadow:false,anim:'fade',opacity:.85});
         });

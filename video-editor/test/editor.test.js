@@ -2087,7 +2087,7 @@ async function probeFile(page, bytes) {
             ytSeen.put && ytSeen.put.auth === 'Bearer tok-123' && ytSeen.put.size === 250000 && ytLink === 'https://youtube.com/shorts/VID42', JSON.stringify([ytSeen, ytLink]));
         await ytCtx.close();
 
-        /* --------------------------- editable videos, templates with sound, the reed pen */
+        /* --------------------------- editable videos, templates with sound, the feather quill */
         const edCtx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1440, height: 900 } });
         await edCtx.addInitScript(() => { try { localStorage.setItem('reel.tourDone', '1'); } catch (e) { /* none */ } });
         await edCtx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
@@ -2106,7 +2106,7 @@ async function probeFile(page, bytes) {
         });
         let ed = await edPage();
         await menu(ed, 'create', 'Templates…');
-        await ed.locator('.modal.generic .studio-card', { hasText: 'Written with a reed pen' }).click();
+        await ed.locator('.modal.generic .studio-card', { hasText: 'Written with a feather quill' }).click();
         const soundLabel = await ed.locator('.modal.generic').getByLabel('Background sound').inputValue();
         await ed.locator('.modal.generic').getByRole('button', { name: 'Use template' }).click();
         await ed.waitForSelector('.modal.generic', { state: 'detached', timeout: 30000 });
@@ -2114,13 +2114,13 @@ async function probeFile(page, bytes) {
         const tplTracks = await ed.evaluate(() => window.ReelApp.state.project.tracks.filter((t) => t.kind === 'audio').map((t) => t.name).join('|'));
         check('a template comes with its sound: a background sound, whooshes between scenes and a pen writing each title',
             soundLabel === 'auto' && tpl.sounds === 6 && /background sound/.test(tplTracks) && /whooshes/.test(tplTracks) && /writing/.test(tplTracks), tpl.sounds + ' · ' + tplTracks);
-        check('the reed-pen template writes with the dip pen', tpl.dip === 3, tpl.dip);
+        check('the quill template writes with the feather quill', tpl.dip === 3, tpl.dip);
         const dip = await ed.evaluate(() => {
             const T = window.ReelApp.T, c = window.ReelApp.state.project.clips.find((x) => x.hand === 'dip');
             const times = T.dipTimes(c), first = T.textAnimAt(c, c.start + times[0]), later = T.textAnimAt(c, c.start + T.revealSpan(c) * 0.99);
             return { dips: times.length, firstDip: first.dip, firstReveal: first.reveal, laterReveal: later.reveal, laterDip: later.dip };
         });
-        check('the reed pen dips into the ink pot before it writes, and writes between dips', dip.dips >= 1 && dip.firstDip > 0 && dip.firstReveal === 0 && dip.laterReveal > 0.9 && dip.laterDip === -1, JSON.stringify(dip));
+        check('the quill dips into the ink pot before it writes, and writes between dips', dip.dips >= 1 && dip.firstDip > 0 && dip.firstReveal === 0 && dip.laterReveal > 0.9 && dip.laterDip === -1, JSON.stringify(dip));
         // A dip and a written title side by side: the frame shows ink that fades between dips.
         const inkFade = await ed.evaluate(async () => {
             const a = window.ReelApp, T = a.T;
@@ -2138,6 +2138,27 @@ async function probeFile(page, bytes) {
             return { strong: strong, faint: faint };
         });
         check('its ink is dark after each dip and paler as it runs low', inkFade.strong > 300 && inkFade.faint > 300, JSON.stringify(inkFade));
+        // Choose the hand once: it is remembered for new titles, and can go to every title at once.
+        const handIds = await ed.evaluate(() => {
+            const a = window.ReelApp, T = a.T;
+            let p = a.state.project;
+            const tr = T.nextTrackId(p, 'text'); p = T.addTrack(p, 'text', 'Hand test');
+            const at = T.projectDuration(p) + 1;
+            const one = Object.assign(T.textClip(tr, at, 'One'), { duration: 3, anim: 'handwrite', hand: 'pen', handStyle: 'realistic' });
+            const two = Object.assign(T.textClip(tr, at + 4, 'Two'), { duration: 3, anim: 'handwrite', hand: 'pen', handStyle: 'realistic' });
+            p = T.addClip(T.addClip(p, one), two);
+            a.apply(p); a.seek(at + 0.5); a.selectOnly(one.id);
+            return [one.id, two.id];
+        });
+        await ed.locator('#inspector select:has(option[value="dip"])').first().selectOption('dip');
+        await ed.locator('#inspector').getByRole('button', { name: 'Use this hand for all handwritten titles' }).click();
+        const allQuill = await ed.evaluate(() => window.ReelApp.state.project.clips.filter((c) => c.type === 'text' && c.anim === 'handwrite').every((c) => c.hand === 'dip'));
+        check('one click gives every handwritten title the same hand', allQuill);
+        await ed.evaluate((ids) => window.ReelApp.apply(window.ReelApp.T.deleteClips(window.ReelApp.state.project, ids, false)), handIds);
+        const newHand = await ed.evaluate(() => { window.ReelApp.runTool(/written by hand/i) || document.getElementById('add-write').click(); const a = window.ReelApp; const c = a.T.getClip(a.state.project, a.state.selected); return c && c.hand; });
+        check('and a new handwritten title takes the hand chosen last, the feather quill', newHand === 'dip', newHand);
+        await ed.keyboard.press('Escape');
+        await ed.evaluate(() => { const a = window.ReelApp; if (a.state.selected) a.apply(a.T.deleteClips(a.state.project, [a.state.selected], false)); });
         const tplSaved = await edSum(ed);
         const [edSave] = await Promise.all([ed.waitForEvent('download'), ed.keyboard.press('Control+s')]);
         const noorFile = path.join(os.tmpdir(), 'reel-' + process.pid + '-saved.noor');

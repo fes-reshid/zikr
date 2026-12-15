@@ -919,7 +919,7 @@
             const y = s.role === 'title' || s.role === 'end' || s.role === 'animal' ? 0.45 : (over ? (tall ? 0.76 : 0.84) : 0.5);
             const patch = Object.assign({ y: y }, readable, arabic && design === 'gold' ? { font: 'amiri', italic: false } : {});
             if (s.role !== 'title' && s.role !== 'end' && s.role !== 'animal') patch.fontSize = (tall ? 40 : 46);
-            if (i === 0 && content.writing) Object.assign(patch, content.writing === 'typing' ? { anim: 'typewriter' } : { anim: 'handwrite', hand: 'pen', handStyle: 'realistic', writeDuration: Math.min(3.2, len * 0.8) });
+            if (i === 0 && content.writing) Object.assign(patch, content.writing === 'typing' ? { anim: 'typewriter' } : Object.assign({ anim: 'handwrite', hand: 'pen', handStyle: 'realistic' }, app.writingHand ? app.writingHand() : {}, { writeDuration: Math.min(3.2, len * 0.8) }));
             const c = add(s.role === 'title' || s.role === 'end' ? 'title' : 'words', s.text, design, patch);
             if (i === 0) titleIds.push(c);
             if (s.sub) add('sub', s.sub, 'caption', { y: 0.62, fontSize: tall ? 30 : 34, anim: 'rise', fadeIn: 0.3 });
