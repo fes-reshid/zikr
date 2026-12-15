@@ -98,7 +98,7 @@
             c.shadowBlur = size * .03;
             c.shadowOffsetX = size * .015;
             c.shadowOffsetY = size * .03;
-            feather(c, len * 0.74, len * 1.95, len * 0.17, false);
+            feather(c, len * 0.7, len * 2.45, len * 0.26, false);
             c.restore();
         }
         c.shadowColor = 'rgba(0,0,0,.16)';
