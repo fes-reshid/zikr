@@ -1535,13 +1535,16 @@
     function handOf(clip) {
         if (!clip || HAND_TOOLS.indexOf(clip.hand) === -1) return null;
         if (clip.type === 'draw' ? clip.anim !== 'draw' : REVEAL_ANIMS.indexOf(clip.anim) === -1) return null;
-        return {
+        const out = {
             tool: clip.hand,
             style: ['realistic', 'sketch'].includes(clip.handStyle) ? clip.handStyle : 'emoji',
             skin: clip.handSkin || 'yellow',
             size: clip.handSize > 0 ? clip.handSize : 1,
             pen: /^#[0-9a-f]{6}$/i.test(clip.penColor || '') ? clip.penColor : null
         };
+        // The feather quill's size, 0.5 to 3 times as drawn.
+        if (clip.hand === 'dip') out.quill = clip.quillSize > 0 ? Math.min(3, Math.max(0.5, clip.quillSize)) : 1;
+        return out;
     }
 
     /** How far a drawing has been drawn at `time`: `reveal` 0..1, and the hand's `exit`. */

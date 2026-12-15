@@ -1391,7 +1391,7 @@
         window.ReelHands.draw(c, {
             x: x + e * W * 0.45, y: y + e * H * 0.55, size: px,
             tool: hand.tool, style: hand.style, skin: hand.skin, ink: hand.pen || (o && o.ink), pen: hand.pen,
-            press: o && o.press, angle: (o && o.angle) || 0
+            press: o && o.press, angle: (o && o.angle) || 0, quillSize: hand.quill
         });
         c.restore();
     }
@@ -3186,6 +3186,16 @@
         if (clip.anim === 'handwrite') out.push(slider(clip, 'Write time', c => c.writeDuration || c.duration * .75,
             v => ({ writeDuration: v }), { min: .5, max: Math.max(.5,clip.duration*.9), step: .1, show: secs }));
         out.push(el('p', { className: 'hint', text: 'Hand size changes only the hand, not the text. Preview and exported video use the same size.' }));
+        if (hand === 'dip') {
+            // The quill's size is remembered with the hand for the next titles.
+            const quill = function (q) { rememberWritingHand(Object.assign({}, clip, { quillSize: q })); return { quillSize: q }; };
+            out.push(slider(clip, 'Quill size', (c) => Math.round((c.quillSize || 1) * 100), (v) => quill(v / 100), { min: 50, max: 300, step: 5, show: pct }));
+            out.push(el('div', { className: 'row-buttons' }, [
+                button('Small quill', () => apply(T.updateClip(state.project, clip.id, quill(.7)))),
+                button('Reset', () => apply(T.updateClip(state.project, clip.id, quill(1)))),
+                button('Large quill', () => apply(T.updateClip(state.project, clip.id, quill(1.8))))
+            ]));
+        }
         if (hand === 'dip') out.push(el('p', { className: 'hint', text: 'Like the scholars of old: the feather quill dips into the ink pot before it writes and again whenever its ink runs low, and the letters get a little paler before each dip. Add the Quill writing sound to hear the nib scratch and the dips.' }));
         if (hand === 'pen' && realistic) {
             // The photographed pen, black or painted another colour.
@@ -3812,6 +3822,7 @@
                 if (['realistic', 'emoji', 'sketch'].indexOf(v.handStyle) !== -1) out.handStyle = v.handStyle;
                 if (typeof v.handSkin === 'string') out.handSkin = v.handSkin;
                 if (/^#[0-9a-f]{6}$/i.test(v.penColor || '')) out.penColor = v.penColor;
+                if (v.quillSize >= 0.5 && v.quillSize <= 3) out.quillSize = v.quillSize;
             }
         } catch (err) { /* the default hand */ }
         return out;
@@ -3821,11 +3832,12 @@
         const v = { hand: clip.hand, handStyle: clip.handStyle || 'emoji' };
         if (clip.handSkin) v.handSkin = clip.handSkin;
         if (clip.penColor) v.penColor = clip.penColor;
+        if (clip.quillSize > 0) v.quillSize = clip.quillSize;
         storage((s) => s.setItem(HAND_PREF, JSON.stringify(v)));
     }
     /** The writing hand settings of `clip`, for every handwritten title in the project — one undo step. */
     function handForAll(clip) {
-        const patch = { hand: clip.hand, handStyle: clip.handStyle, handSkin: clip.handSkin, penColor: clip.penColor || null };
+        const patch = { hand: clip.hand, handStyle: clip.handStyle, handSkin: clip.handSkin, penColor: clip.penColor || null, quillSize: clip.quillSize || null };
         let p = state.project;
         let n = 0;
         p.clips.forEach(function (c) {

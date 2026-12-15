@@ -59,3 +59,10 @@ test('a feather quill sound has the scratch of the nib and the clink of each dip
     assert.ok(energy(written, 0.45, 0.9) > 1, 'writing makes a sound');
     assert.ok(S.WRITING.quill);
 });
+
+test('the quill can be made smaller or bigger', () => {
+    assert.strictEqual(T.handOf(title('Bismillah')).quill, 1);
+    assert.strictEqual(T.handOf(title('Bismillah', { quillSize: 2 })).quill, 2);
+    assert.strictEqual(T.handOf(title('Bismillah', { quillSize: 9 })).quill, 3);
+    assert.strictEqual(T.handOf(title('Bismillah', { quillSize: 0.1 })).quill, 0.5);
+});

@@ -26,6 +26,7 @@
  *   pen    the photographed pen's colour, if it is not to stay black
  *   press  0..1, how far the finger is pressed (for typing)
  *   angle  extra tilt in radians, for a little movement while writing
+ *   quillSize  how big the feather quill's feather is: 1 as drawn, 0.5 to 3
  */
 (function (root, factory) {
     if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -98,7 +99,7 @@
             c.shadowBlur = size * .03;
             c.shadowOffsetX = size * .015;
             c.shadowOffsetY = size * .03;
-            feather(c, len * 0.7, len * 2.45, len * 0.26, false);
+            feather(c, len * 0.7, len * (0.7 + 1.75 * o.quillSize), len * 0.26 * o.quillSize, false);
             c.restore();
         }
         c.shadowColor = 'rgba(0,0,0,.16)';
@@ -450,7 +451,7 @@
             // A feather quill: an inked nib, a bare shaft and the feather.
             c.fillStyle = paintable ? ink : '#151515'; c.beginPath(); c.moveTo(0, 0); c.lineTo(28, -7); c.lineTo(30, 7); c.closePath(); c.fill(); c.stroke();
             c.fillStyle = '#efe6d2'; c.beginPath(); c.moveTo(26, -8); c.lineTo(600, -6); c.lineTo(600, 6); c.lineTo(28, 8); c.closePath(); c.fill(); c.stroke();
-            feather(c, 215, 628, 70, true);
+            feather(c, 215, 215 + 413 * quillScale, 70 * quillScale, true);
             return;
         }
         if (tool === 'pen') {
@@ -608,7 +609,7 @@
             c.beginPath(); c.moveTo(0, 0); c.lineTo(30, -8); c.lineTo(33, 8); c.closePath(); c.fill();
             c.fillStyle = across('#f1e8d4');
             c.beginPath(); c.moveTo(28, -9); c.lineTo(len, -6); c.lineTo(len, 6); c.lineTo(31, 9); c.closePath(); c.fill();
-            feather(c, len * 0.36, len * 1.02, r * 3.4, false);
+            feather(c, len * 0.36, len * (0.36 + 0.66 * quillScale), r * 3.4 * quillScale, false);
             return;
         }
         if (tool === 'pencil') {
@@ -676,7 +677,12 @@
      */
     function drawHolding(c, s, o, size) {
         const emoji = o.style !== 'sketch';
-        const box = emoji ? EMOJI_BOX : HOLD_BOX;
+        let box = emoji ? EMOJI_BOX : HOLD_BOX;
+        // A bigger quill needs more room around the hand for its feather.
+        if (o.tool === 'dip' && quillScale > 1) {
+            const ext = (quillScale - 1) * 640;
+            box = { x: box.x - 60 * quillScale, y: box.y - ext, w: box.w + ext + 120 * quillScale, h: box.h + ext + 60 * quillScale };
+        }
         const k = size / (emoji ? EMOJI_UNIT : HOLD_UNIT);
         const pad = Math.ceil(60 * k) + 2;
         const w = Math.ceil(box.w * k) + pad;
@@ -698,18 +704,23 @@
             c.drawImage(g.canvas, 0, 0, w, h, box.x * k, box.y * k, w, h);
             return;
         }
-        const top = (FADE_FROM - HOLD_BOX.y) * k;
-        const fade = g.createLinearGradient(0, top, 0, (FADE_TO - HOLD_BOX.y) * k);
+        const top = (FADE_FROM - box.y) * k;
+        const fade = g.createLinearGradient(0, top, 0, (FADE_TO - box.y) * k);
         fade.addColorStop(0, 'rgba(0,0,0,0)');
         fade.addColorStop(1, 'rgba(0,0,0,1)');
         g.globalCompositeOperation = 'destination-out';
         g.fillStyle = fade;
         g.fillRect(0, top, w, h - top);
-        c.drawImage(g.canvas, 0, 0, w, h, HOLD_BOX.x * k, HOLD_BOX.y * k, w, h);
+        c.drawImage(g.canvas, 0, 0, w, h, box.x * k, box.y * k, w, h);
     }
+
+    // The feather's size for the drawn hands (set by draw() for each hand).
+    let quillScale = 1;
 
     function draw(c, o) {
         const s = skinOf(o.skin);
+        const q = Number(o.quillSize);
+        quillScale = q > 0 ? Math.min(3, Math.max(0.5, q)) : 1;
         const size = Math.max(10, o.size || 200);
         c.save();
         c.translate(o.x, o.y);
@@ -719,7 +730,7 @@
             c.scale(size / TAP_UNIT, size / TAP_UNIT);
             c.rotate((o.angle || 0) - 0.15);
             tapping(c, s, o.press === undefined ? 1 : o.press);
-        } else if (o.style === 'realistic' && o.tool === 'dip' && drawPhoto(c, Object.assign({}, o, { pen: QUILL, quill: true }), size)) {
+        } else if (o.style === 'realistic' && o.tool === 'dip' && drawPhoto(c, Object.assign({}, o, { pen: QUILL, quill: true, quillSize: quillScale }), size)) {
             // The photographed hand holding a feather quill.
         } else if (o.style === 'realistic' && o.tool === 'pen' && drawPhoto(c, o, size)) {
             // Photograph already drawn with its pen tip at the origin.
