@@ -80,7 +80,7 @@
     const CHALK = {
         chalk: ['Chalk writing on a board', 3], chalktap: ['Chalk tap', 0.4], eraser: ['Board eraser', 1.6], pencil: ['Pencil writing', 3]
     };
-    const WRITING = { chalk: 'Chalk on a board', pencil: 'Pencil on paper', typing: 'Keyboard typing' };
+    const WRITING = { chalk: 'Chalk on a board', pencil: 'Pencil on paper', typing: 'Keyboard typing', quill: 'Reed pen and ink pot' };
     function info(kind) { return EFFECTS[kind] || ANIMALS[kind] || WATER[kind] || CHALK[kind] || null; }
     function label(kind) { return RECORDED_LABELS[kind] || NATURE[kind] || (info(kind) || [kind])[0]; }
 
@@ -582,6 +582,7 @@
 
     /** One stroke of chalk (scratchy, sometimes squeaking) or pencil (softer, higher) added into `out`. */
     function stroke(out, at, dur, kind, r, noise) {
+        if (kind === 'quill') return nib(out, at, dur, r, noise);
         const chalk = kind === 'chalk';
         const band = svf();
         const tap = svf();
@@ -598,11 +599,37 @@
         });
     }
 
+    /** One stroke of a reed or dip pen: a dry, catching scratch of the nib on paper. */
+    function nib(out, at, dur, r, noise) {
+        const band = svf();
+        const body = svf();
+        let catchAt = 0;
+        burst(out, at, dur, function (s, u) {
+            // The nib catches on the paper's fibres in little stutters.
+            if (Math.floor(s * 260) !== Math.floor((s - 1 / RATE) * 260)) catchAt = r() < 0.35 ? 1 : 0.4 + r() * 0.3;
+            const env = Math.min(1, u / 0.08, (1 - u) / 0.25);
+            const y = band(noise(), 2600 + 900 * Math.sin(u * Math.PI), 0.7).band * catchAt * env;
+            return y + body(noise(), 900, 0.8).band * 0.25 * env;
+        });
+    }
+
+    /** The pen dipped into its ink pot at `at`: a tap on the glass, a soft splash, a tap on the rim. */
+    function dipSound(out, at, r, noise) {
+        burst(out, at, 0.09, (s, u) => (tone(2350, s) * 0.6 + tone(3710, s) * 0.3 + noise() * 0.1) * Math.exp(-u * 6));
+        const wet = svf();
+        burst(out, at + 0.16, 0.12, function (s, u) {
+            const f = 500 + 900 * u;
+            return (Math.sin(2 * Math.PI * f * s) * 0.5 + wet(noise(), 1500, 0.9).band * 0.5) * Math.sin(Math.PI * u) * 0.6;
+        });
+        burst(out, at + 0.36, 0.07, (s, u) => (tone(2900, s) * 0.5 + noise() * 0.15) * Math.exp(-u * 7) * 0.7);
+    }
+
     /**
      * A writing sound timed to a title: one chalk or pencil stroke, or one key
      * press, at each moment in `times` (seconds), `seconds` long overall.
+     * A reed pen (`quill`) also dips into its pot at each moment in `dips`.
      */
-    function writingSound(kind, seconds, times) {
+    function writingSound(kind, seconds, times, dips) {
         const len = Math.max(0.3, seconds || 2);
         const out = new Float32Array(Math.floor(len * RATE));
         const r = rng(97 + times.length);
@@ -617,7 +644,8 @@
                 stroke(out, t, Math.max(0.035, Math.min(0.2, gap * 0.85)), kind, r, noise);
             }
         });
-        return finish(out, kind === 'pencil' ? 0.55 : 0.75);
+        if (kind === 'quill') (dips || []).forEach(function (t) { if (t < len - 0.45) dipSound(out, t, r, noise); });
+        return finish(out, kind === 'pencil' || kind === 'quill' ? 0.55 : 0.75);
     }
 
     /* ------------------------------------------------------------- the dialog */
@@ -734,7 +762,7 @@
         const times = T.revealTimes(c);
         if (!times.length) { app.toast('Type some words in the title first.'); return; }
         const span = T.revealSpan(c);
-        const data = writingSound(kind, span + 0.3, times);
+        const data = writingSound(kind, span + 0.3, times, kind === 'quill' ? T.dipTimes(c) : []);
         const words = String(clip.text).trim().split(/\s+/).slice(0, 4).join(' ');
         // One writing sound per title: a new one replaces the last.
         let p = app.state.project;

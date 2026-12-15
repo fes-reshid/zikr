@@ -177,22 +177,45 @@
             app.apply(p);app.seek(start);app.zoomToFit();app.toast('Your template was added. Every clip is editable.');
         }catch(e){app.state.project=before;app.afterChange();throw e;}
     }
+    /** A saved template as one file (name.noor), with its media and sound inside, to share or keep. */
+    function templateFile(item){
+        return window.ReelPackage.build({project:T.serialize(item.project),name:item.name,kind:'template',
+            media:item.media.map(m=>({id:m.id,name:m.name,type:m.type,blob:m.file}))});
+    }
+    /** Keeps a template file (or any project file) in My templates. */
+    async function importTemplateFile(file){
+        const pkg=window.ReelPackage?await window.ReelPackage.read(file):null;
+        if(!pkg)throw new Error(file.name+' is not a NoorEditor template or project file.');
+        const project=T.deserialize(pkg.project);
+        if(!project.clips.length)throw new Error('That file has nothing on its timeline.');
+        const media=pkg.media.map(m=>({id:m.id,file:m.file,name:m.file.name,type:m.file.type}));
+        const name=pkg.name||project.name||file.name.replace(/\.[^.]+$/,'');
+        await storeTemplate('put',{id:T.newId('template'),name,project,media,bytes:media.reduce((s,m)=>s+m.file.size,0),saved:Date.now()});
+        return name;
+    }
     function openPersonal(){
         const name=el('input',{type:'text',value:app.state.project.name||'My template',maxlength:80});
         const list=el('div',{className:'personal-templates',role:'status',text:'Loading your templates…'});
         const save=button('Save current project as template',async()=>{
             save.disabled=true;try{await savePersonal(name.value);await refresh();app.toast('Template saved on this device.');}catch(e){d.status(e.name==='QuotaExceededError'?'There is not enough browser storage for this template.':e.message);}finally{save.disabled=false;}
         });
+        const fileInput=el('input',{type:'file',accept:'.noor',hidden:true});
+        fileInput.addEventListener('change',async()=>{
+            const f=fileInput.files[0];fileInput.value='';if(!f)return;
+            try{const n=await importTemplateFile(f);await refresh();app.toast('“'+n+'” is now in My templates.');}catch(e){d.status(e.name==='QuotaExceededError'?'There is not enough browser storage for this template.':e.message);}
+        });
+        const open=button('Open a template file…',()=>fileInput.click(),{title:'Add a template someone shared with you (a .noor file)'});
         let closed=false;
-        const d=app.openDialog({title:'My templates',wide:true,intro:'Save your layout, titles, transitions and media together. Templates stay in this browser on this device; clearing site data removes them.',
-            body:[app.dialogField('Template name',name),save,el('hr'),list],onClose:()=>{closed=true;},actions:[{label:'Close'}]});
+        const d=app.openDialog({title:'My templates',wide:true,intro:'Save your layout, titles, transitions, media and sound together. Templates stay in this browser; use “Save as a file” to keep one safe or share it, and “Open a template file” to add one.',
+            body:[app.dialogField('Template name',name),el('div',{className:'row-buttons'},[save,open,fileInput]),el('hr'),list],onClose:()=>{closed=true;},actions:[{label:'Close'}]});
         async function refresh(){
             try{const items=await storeTemplate('getAll');if(closed)return;list.textContent='';
                 if(!items.length){list.textContent='No saved templates yet. Make a video you like, then save it here.';return;}
                 items.sort((a,b)=>b.saved-a.saved).forEach(item=>{
                     const row=el('div',{className:'personal-template-row'},[el('div',null,[el('strong',{text:item.name}),el('p',{className:'hint',text:item.project.clips.length+' clips · '+app.fmt(T.projectDuration(item.project))+' · '+app.formatBytes(item.bytes)})])]);
                     const use=button('Use',async()=>{use.disabled=true;try{await usePersonal(item);d.close();}catch(e){d.status(e.message);use.disabled=false;}});
-                    row.append(use,button('Delete',async()=>{if(!window.confirm('Delete the saved template “'+item.name+'”?'))return;try{await storeTemplate('delete',item.id);await refresh();}catch(e){d.status(e.message);}}));list.append(row);
+                    const share=button('Save as a file',()=>{app.download(templateFile(item),app.safeName(item.name)+'.noor');app.toast('Saved. Open it in My templates on any device, or send it to someone.');},{title:'One file with the template’s media and sound inside'});
+                    row.append(use,share,button('Delete',async()=>{if(!window.confirm('Delete the saved template “'+item.name+'”?'))return;try{await storeTemplate('delete',item.id);await refresh();}catch(e){d.status(e.message);}}));list.append(row);
                 });
             }catch(e){if(!closed)list.textContent=e.message;}
         }refresh();
@@ -200,5 +223,5 @@
     const bar=document.querySelector('.studio-bar');
     bar.append(button('Record voice',openRecorder,{id:'studio-record'}),button('Sync lyrics',openSync,{id:'studio-sync'}),button('My templates',openPersonal,{id:'studio-personal'}));
     app.addTool({section:'Create',label:'Record your voice…',run:openRecorder});app.addTool({section:'Create',label:'Sync lyrics to vocals…',run:openSync});app.addTool({section:'Create',label:'My templates…',run:openPersonal});
-    window.ReelCreator={openRecorder,openSync,openPersonal,alignLyrics,savePersonal,usePersonal};
+    window.ReelCreator={openRecorder,openSync,openPersonal,alignLyrics,savePersonal,usePersonal,templateFile,importTemplateFile};
 }());

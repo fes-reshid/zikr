@@ -78,7 +78,7 @@
     const TEXT_ANIMS = MOVES.concat(['typewriter', 'words', 'handwrite']);
     /** Entrances that reveal a title bit by bit, and so can show a hand doing it. */
     const REVEAL_ANIMS = ['typewriter', 'words', 'handwrite'];
-    const HAND_TOOLS = ['pen', 'pencil', 'marker', 'fountain', 'finger'];
+    const HAND_TOOLS = ['pen', 'pencil', 'marker', 'fountain', 'dip', 'finger'];
     /** How long a hand takes to leave once it has finished, in seconds. */
     const HAND_EXIT = 0.6;
 
@@ -1207,7 +1207,64 @@
      * (spaces and line breaks make no sound). Word by word: each word's letters
      * come together.
      */
+    /**
+     * A reed or dip pen has to go back to its ink pot: `count` times in all,
+     * the first before the first letter, about every 14 letters. `pause` is the
+     * share of each round spent at the pot (about 0.7 s a dip).
+     */
+    function dipPlan(clip) {
+        const letters = Array.from(String(clip.text || '')).filter((ch) => /\S/.test(ch)).length;
+        const count = clamp(Math.round(letters / 14), 1, 6);
+        const pause = clamp(0.7 * count / revealSpan(clip), 0.12, 0.45);
+        return { count: count, pause: pause };
+    }
+
+    /**
+     * Where a dip pen's writing is when `r` (0..1) of the writing time has
+     * passed: `reveal`, the share written; `dip`, how far through a dip it is
+     * (0..1), or -1 while writing; `round`, which dip it is on.
+     */
+    function dipAt(clip, r) {
+        const plan = dipPlan(clip);
+        const k = plan.count;
+        if (r >= 1) return { reveal: 1, dip: -1, round: k - 1, count: k };
+        const x = Math.max(0, r) * k;
+        const i = Math.min(k - 1, Math.floor(x));
+        const u = x - i;
+        if (u < plan.pause) return { reveal: i / k, dip: u / plan.pause, round: i, count: k };
+        return { reveal: (i + (u - plan.pause) / (1 - plan.pause)) / k, dip: -1, round: i, count: k };
+    }
+
+    /** The share of the writing time at which a dip pen has written `f` (0..1) of the text. */
+    function dipTimeOf(clip, f) {
+        const plan = dipPlan(clip);
+        const k = plan.count;
+        const i = Math.min(k - 1, Math.floor(f * k));
+        const v = f * k - i;
+        return (i + plan.pause + v * (1 - plan.pause)) / k;
+    }
+
+    /** Whether a title is written with the dip pen. */
+    function dipsInk(clip) {
+        return !!clip && clip.type !== 'draw' && clip.hand === 'dip' && REVEAL_ANIMS.indexOf(clip.anim) !== -1;
+    }
+
+    /** When a dip pen reaches into its pot, in seconds from the title's start. */
+    function dipTimes(clip) {
+        if (!dipsInk(clip)) return [];
+        const span = revealSpan(clip);
+        const plan = dipPlan(clip);
+        const out = [];
+        for (let i = 0; i < plan.count; i += 1) out.push(span * (i + plan.pause * 0.45) / plan.count);
+        return out;
+    }
+
     function revealTimes(clip) {
+        if (dipsInk(clip)) return plainRevealTimes(clip).map((t) => revealSpan(clip) * dipTimeOf(clip, t / revealSpan(clip)));
+        return plainRevealTimes(clip);
+    }
+
+    function plainRevealTimes(clip) {
         const span = revealSpan(clip);
         const text = String(clip.text || '');
         const out = [];
@@ -1237,6 +1294,13 @@
         } else if (REVEAL_ANIMS.indexOf(type) !== -1) {
             const span = revealSpan(clip);
             out.reveal = clamp(local / span, 0, 1);
+            if (dipsInk(clip)) {
+                const d = dipAt(clip, out.reveal);
+                out.reveal = d.reveal;
+                out.dip = d.dip;
+                out.dipRound = d.round;
+                out.dips = d.count;
+            }
             out.unit = type === 'typewriter' ? 'chars' : type === 'words' ? 'words' : 'width';
             out.exit = handExit(local - span);
         }
@@ -2085,7 +2149,7 @@
     return {
         FORMAT, VERSION, MIN_DURATION, DEFAULT_STILL, DEFAULT_FILTERS, MIN_SPEED, MAX_SPEED,
         TRANSITIONS, MOTIONS, MOVES, TEXT_ANIMS, REVEAL_ANIMS, HAND_TOOLS, DEFAULT_FX, LOOKS, TITLE_STYLES,
-        revealSpan, revealTimes,
+        revealSpan, revealTimes, dipPlan, dipAt, dipTimes, dipsInk,
         fxOf, mergeFx, applyLook, cropRect, hasFx, clipPeak, normalisedVolume,
         newId, clone, clamp,
         createProject, addMedia, getMedia, getClip, getTrack, addTrack, nextTrackId, updateTrack, removeTrack,

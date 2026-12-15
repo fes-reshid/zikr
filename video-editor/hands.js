@@ -13,7 +13,8 @@
  * Its point — the tool's tip or the fingertip — is placed exactly at (x, y).
  *
  * `ReelHands.draw(ctx, { x, y, size, tool, style, skin, ink, pen, press, angle })`
- *   tool   'pen', 'pencil', 'marker', 'fountain' (a fountain pen) or 'finger';
+ *   tool   'pen', 'pencil', 'marker', 'fountain' (a fountain pen), 'dip' (a reed
+ *          pen dipped in an ink pot, as in the old days) or 'finger';
  *          the photographed hand holds a pen, so the others are drawn
  *   style  'emoji' (the default) or 'sketch'
  *   size   how long the pen or pencil is, in pixels (the hand is a little
@@ -42,9 +43,11 @@
         dark: { label: 'Dark', fill: '#7d4f30', hi: '#96654a', lo: '#56321c', shade: '#653d24', line: '#3b2212', ink: '#170c05' },
         outline: { label: 'Line art', fill: '#ffffff', hi: '#ffffff', lo: '#e4e4e4', shade: '#c8c8c8', line: '#1a1a1a', ink: '#141414', outlined: true }
     };
-    const TOOLS = { pen: 'Hand with pen', pencil: 'Hand with pencil', marker: 'Hand with marker', fountain: 'Hand with fountain pen', finger: 'Hand typing' };
+    const TOOLS = { pen: 'Hand with pen', pencil: 'Hand with pencil', marker: 'Hand with marker', fountain: 'Hand with fountain pen', dip: 'Reed pen and ink pot (dips and writes)', finger: 'Hand typing' };
     // Colours for the photographed pen, which is black in the photograph.
     const PENS = { '#1b1b1d': 'Black pen', '#2a56c6': 'Blue pen', '#c8302c': 'Red pen', '#1f8a4c': 'Green pen', '#6a3fb5': 'Purple pen', '#c9a23a': 'Gold pen', '#b8bec6': 'Silver pen', '#f2f2f2': 'White pen' };
+    // The colour of a reed pen, for the photographed hand holding one.
+    const REED = '#9a6a35';
     const STYLES = { realistic: 'Realistic · real hand', emoji: 'Emoji ✍️', sketch: 'Sketch' };
     // Same-origin transparent asset; safe to composite into exported video.
     let photo = null, photoPlate = null, typingPhoto = null;
@@ -369,6 +372,15 @@
             c.fillStyle = 'rgba(255,255,255,.3)'; c.fillRect(136, -12, 430, 5);
             return;
         }
+        if (tool === 'dip') {
+            // A reed pen (qalam): a cut, ink-darkened nib and a long tapering reed with its joints.
+            c.fillStyle = paintable ? ink : '#151515'; c.beginPath(); c.moveTo(0, 0); c.lineTo(26, -8); c.lineTo(30, 7); c.closePath(); c.fill(); c.stroke();
+            c.fillStyle = '#d2a868'; c.beginPath(); c.moveTo(24, -9); c.quadraticCurveTo(60, -15, 110, -15); c.lineTo(110, 15); c.quadraticCurveTo(60, 13, 30, 8); c.closePath(); c.fill(); c.stroke();
+            c.fillStyle = '#b98a4c'; c.beginPath(); c.moveTo(110, -15); c.lineTo(590, -19); c.quadraticCurveTo(612, -19, 612, 0); c.quadraticCurveTo(612, 19, 590, 19); c.lineTo(110, 15); c.closePath(); c.fill(); c.stroke();
+            c.lineWidth = 3; [250, 420].forEach(function (x) { c.beginPath(); c.moveTo(x, -18); c.lineTo(x, 18); c.stroke(); }); c.lineWidth = LW;
+            c.fillStyle = 'rgba(255,255,255,.28)'; c.fillRect(116, -12, 470, 5);
+            return;
+        }
         if (tool === 'pen') {
             c.fillStyle = '#4a4f57'; c.beginPath(); c.moveTo(0, 0); c.lineTo(12, -3); c.lineTo(12, 3); c.closePath(); c.fill(); c.stroke();
             c.fillStyle = '#c9ccd1'; c.beginPath(); c.moveTo(12, -4); c.lineTo(52, -12); c.lineTo(52, 12); c.lineTo(12, 4); c.closePath(); c.fill(); c.stroke();
@@ -518,6 +530,18 @@
             c.fillRect(len * 0.55, -r - 1, 16, r * 2 + 2);
             return;
         }
+        if (tool === 'dip') {
+            // The reed pen: a cut nib wet with ink, then the reed with two joints.
+            c.fillStyle = paint || '#151515';
+            c.beginPath(); c.moveTo(0, 0); c.lineTo(30, -9); c.lineTo(34, 8); c.closePath(); c.fill();
+            c.fillStyle = across('#d8ae6c');
+            c.beginPath(); c.moveTo(28, -10); c.quadraticCurveTo(60, -r, 100, -r); c.lineTo(100, r); c.quadraticCurveTo(60, r - 2, 34, 9); c.closePath(); c.fill();
+            c.fillStyle = across('#bf8f50');
+            c.beginPath(); c.moveTo(100, -r); c.lineTo(len - r, -r - 2); c.arc(len - r, 0, r + 2, -Math.PI / 2, Math.PI / 2); c.lineTo(100, r); c.closePath(); c.fill();
+            c.fillStyle = across('#9c7038');
+            [len * 0.45, len * 0.72].forEach(function (x) { c.fillRect(x, -r - 2, 7, r * 2 + 4); });
+            return;
+        }
         if (tool === 'pencil') {
             // Lead, sharpened wood, painted body, ferrule and eraser.
             c.fillStyle = across(paint || '#f4c430');
@@ -588,7 +612,7 @@
         const pad = Math.ceil(60 * k) + 2;
         const w = Math.ceil(box.w * k) + pad;
         const h = Math.ceil(box.h * k) + pad;
-        const tool = ['pen', 'marker', 'fountain'].indexOf(o.tool) !== -1 ? o.tool : 'pencil';
+        const tool = ['pen', 'marker', 'fountain', 'dip'].indexOf(o.tool) !== -1 ? o.tool : 'pencil';
         const hand = scratchCanvas(0, w, h);
         hand.setTransform(k, 0, 0, k, -box.x * k, -box.y * k);
         if (emoji) emojiHand(hand, s, tool, o.ink);
@@ -626,6 +650,8 @@
             c.scale(size / TAP_UNIT, size / TAP_UNIT);
             c.rotate((o.angle || 0) - 0.15);
             tapping(c, s, o.press === undefined ? 1 : o.press);
+        } else if (o.style === 'realistic' && o.tool === 'dip' && drawPhoto(c, Object.assign({}, o, { pen: o.pen || REED }), size)) {
+            // The photographed hand, its pen painted the colour of a reed.
         } else if (o.style === 'realistic' && o.tool === 'pen' && drawPhoto(c, o, size)) {
             // Photograph already drawn with its pen tip at the origin.
         } else {

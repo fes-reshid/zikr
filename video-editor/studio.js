@@ -38,6 +38,7 @@
         {id:'eid',name:'Eid greetings',tag:'EID',theme:'emerald',title:'Eid Mubarak',subtitle:'Wishing you and your family joy and peace',lines:['Celebrate with grateful hearts','Share the joy with family and neighbours'],motif:'sparkles'},
         {id:'class',name:'Islamic class invitation',tag:'ONLINE CLASS',theme:'paper',title:'Learn together. Grow together.',subtitle:'Add your course, teacher and registration details',lines:['Class time: add your day and time','Register: add your contact or website'],motif:'book'},
         {id:'lesson',name:'My Islamic lesson',tag:'LESSON INTRO',theme:'sky',title:'Bismillah — let’s begin',subtitle:'Add your lesson topic here',lines:['Today we will learn…','Think, practise and share what you learned'],hand:true,motif:'star'},
+        {id:'old-letter',name:'Written with a reed pen',tag:'INK & QALAM',theme:'paper',title:'Bismillah — in the name of Allah',subtitle:'Written the old way: a reed pen dipped in ink.',lines:['“Read, in the name of your Lord” — Qur’an 96:1','Write it down, so it is not forgotten'],hand:true,dip:true,motif:'book'},
         {id:'whiteboard',name:'The whiteboard',tag:'HANDWRITING',theme:'paper',title:'Every good deed matters',subtitle:'A small lesson. A lasting difference.',lines:['Begin with a kind word','Follow it with a helping hand'],hand:true},
         {id:'reminder',name:'A moment to reflect',tag:'REMINDER',theme:'emerald',title:'Pause. Reflect. Be grateful.',subtitle:'Make room for what matters.',lines:['Notice the blessings around you','Share one kindness today']},
         {id:'lyrics',name:'Words from the heart',tag:'NASHEED LYRICS',theme:'midnight',title:'A grateful heart',subtitle:'Original words, ready for your voice.',lyrics:true},
@@ -121,6 +122,49 @@
         const c=Object.assign(T.textClip(track,start,text),{font:'marcellus',fontSize:52,bold:false,fadeIn:.25,fadeOut:.3,anim:'rise',animDuration:.7},patch);
         return T.addClip(p,c);
     }
+    // The nature sound that suits each design, under the whole template.
+    const THEME_SOUND={midnight:'crickets',royal:'crickets',charcoal:'rain',emerald:'birds',forest:'birds',sky:'birds',sand:'wind',sunset:'wind',ocean:'waves',teal:'stream',rose:'fountain',paper:'fountain',brand:'wind'};
+    /** Makes `data` (samples) a WAV in the media bin and adds it to `p`'s media: { p, media }. */
+    async function soundMedia(p,data,name){
+        const S=window.ReelSounds;const wav=window.ReelAudio.encodeWav([data],S.RATE);
+        const ids=await app.importFiles([new File([wav],name,{type:'audio/wav',lastModified:Date.now()})],{noCommit:true,fresh:true});
+        const m=ids.length&&T.getMedia(app.state.project,ids[0]);if(!m)throw new Error('The template sound could not be made.');
+        return {p:T.getMedia(p,m.id)?p:T.addMedia(p,Object.assign({},m)),media:m};
+    }
+    /**
+     * A template's sound: a soft nature bed under it all (`bed`: a sound, 'auto'
+     * to match the design, or 'none'), and with `effects` a whoosh at each scene
+     * change and a pencil writing each handwritten title. All of it is ordinary
+     * audio clips, so it can be changed, moved or deleted like anything else.
+     */
+    async function templateSound(p,o){
+        const S=window.ReelSounds;if(!S||!S.synth||!window.ReelAudio)return p;
+        const total=o.scene*o.count;
+        const bedKind=o.bed==='auto'?(THEME_SOUND[o.theme]||'wind'):o.bed;
+        if(bedKind&&bedKind!=='none'&&S.NATURE[bedKind]){
+            const made=await soundMedia(p,S.synth(bedKind,total+1),o.name+' · '+S.NATURE[bedKind]+'.wav');p=made.p;
+            const tr=newTrack(p,'audio',o.name+' · background sound');p=tr.p;
+            p=T.addClip(p,Object.assign(T.clipFromMedia(made.media,tr.id,o.start),{duration:total,volume:.4,fadeIn:1.2,fadeOut:1.8}));
+        }
+        if(o.effects){
+            if(o.count>1){
+                const made=await soundMedia(p,S.synth('whoosh'),'Whoosh.wav');p=made.p;
+                const tr=newTrack(p,'audio',o.name+' · whooshes');p=tr.p;
+                for(let i=1;i<o.count;i+=1)p=T.addClip(p,Object.assign(T.clipFromMedia(made.media,tr.id,Math.max(o.start,o.start+i*o.scene-.45)),{volume:.55}));
+            }
+            const written=p.clips.filter(c=>c.track===o.titleTrack&&c.anim==='handwrite');
+            if(written.length){
+                const tr=newTrack(p,'audio',o.name+' · writing');p=tr.p;
+                for(const c of written){
+                    const kind=c.hand==='dip'?'quill':'pencil';
+                    const data=S.writingSound(kind,T.revealSpan(c)+.3,T.revealTimes(c),kind==='quill'?T.dipTimes(c):[]);
+                    const made=await soundMedia(p,data,S.WRITING[kind]+' — '+String(c.text).trim().split(/\s+/).slice(0,4).join(' ')+'.wav');p=made.p;
+                    p=T.addClip(p,Object.assign(T.clipFromMedia(made.media,tr.id,c.start),{volume:.8,writingFor:c.id}));
+                }
+            }
+        }
+        return p;
+    }
     async function makeTemplate(id,options){
         let item=TEMPLATES.find(t=>t.id===id);if(!item) throw new Error('Unknown template');
         // With the brand kit, the template takes your colours, font and logo.
@@ -146,15 +190,18 @@
             const bg=Object.assign(T.clipFromMedia(T.getMedia(p,mediaId),bgTrack.id,at),{duration:scene,fit:'cover',transition:i?{type:'crossfade',duration:.8}:null});
             p=T.addClip(p,bg);
             p=addTitle(p,titleTrack.id,at,text,{duration:scene,y:.44,fontSize:portrait?34:58,color:palette.ink,shadow:false,
-                font:T.isArabic(text)?'amiri':item.hand?'hand':kit?kit.font:'marcellus',anim:item.hand?'handwrite':(item.anim||'rise'),hand:item.hand?'pen':'none',handStyle:'realistic',writeDuration:4.4,handSize:1});
+                font:T.isArabic(text)?'amiri':item.hand?'hand':kit?kit.font:'marcellus',anim:item.hand?'handwrite':(item.anim||'rise'),hand:item.hand?(item.dip?'dip':'pen'):'none',handStyle:'realistic',writeDuration:4.4,handSize:1});
             p=addTitle(p,detailTrack.id,at,i===0?(options.subtitle.trim()||item.subtitle):['','One small action can make a difference.','Create something worth sharing.'][i],
                 {duration:scene,y:.69,font:'sans',fontSize:portrait?14:23,color:palette.ink,shadow:false,anim:'fade',opacity:.85});
         });
         if(item.motif){const st=newTrack(p,'text','Template decoration');p=st.p;const deco=Object.assign(T.drawClip(st.id,start,[]),{duration:scene*texts.length,anim:'none',hand:'none',x:.5,y:.17,scale:.55,sticker:{kind:item.motif,motion:'float',color:palette.accent,rotation:0}});p=T.addClip(p,deco);}
         if(kit&&kit.logo)p.brandLogo=window.ReelBrand.logoOverlay(kit);
+        const bed=options.sound===undefined?'auto':options.sound;
+        const effects=options.effects===undefined?true:!!options.effects;
+        if(bed!=='none'||effects)p=await templateSound(p,{bed,effects,theme:item.theme,name:item.name,start,scene,count:texts.length,titleTrack:titleTrack.id});
         app.apply(p);app.seek(start+1.3);app.zoomToFit();
         const first=p.clips.find(c=>c.track===titleTrack.id);app.selectOnly(first.id);
-        app.toast('Template added. Select any title to edit it. Undo removes the whole template.');
+        app.toast('Template added'+(bed!=='none'||effects?' with its sound':'')+'. Select any title to edit it. Undo removes the whole template.');
     }
     function openTemplates(){
         app.pause();let chosen=TEMPLATES[0];
@@ -169,20 +216,26 @@
             c.textAlign='center';c.fillStyle=theme.ink;c.font='23px Georgia';
             const words=item.name.split(' '),half=Math.ceil(words.length/2);
             c.fillText(words.slice(0,half).join(' '),160,83);c.fillText(words.slice(half).join(' '),160,111);
-            const card=button('',()=>{chosen=item;title.value=item.title;subtitle.value=item.subtitle;topic.value=item.topic||'';speaker.value=item.speaker||'';date.value=item.blank?'':'Add your date • Add your time';venue.value=item.blank?'':'Join us on Zoom • Add meeting ID';posterFields.hidden=!item.art||!!item.blank;if(item.format)size.value=item.format;cards.forEach(b=>b.setAttribute('aria-pressed',String(b===card)));preview.hidden=!!item.lyrics;},
+            const card=button('',()=>{chosen=item;title.value=item.title;subtitle.value=item.subtitle;topic.value=item.topic||'';speaker.value=item.speaker||'';date.value=item.blank?'':'Add your date • Add your time';venue.value=item.blank?'':'Join us on Zoom • Add meeting ID';posterFields.hidden=!item.art||!!item.blank;if(item.format)size.value=item.format;cards.forEach(b=>b.setAttribute('aria-pressed',String(b===card)));preview.hidden=!!item.lyrics;soundFields.hidden=!!item.art;},
                 {className:'studio-card','aria-label':item.name,'aria-pressed':String(item===chosen)});
             card.append(item.art?el('img',{src:'assets/'+item.art+'.webp',alt:item.name,loading:'lazy',style:{width:'100%',height:'150px',objectFit:'cover',objectPosition:'center 25%'}}):image,el('span',{className:'studio-tag',text:item.tag}),el('strong',{text:item.name}));cards.push(card);grid.append(card);
         });
         posterFields.hidden=!chosen.art||!!chosen.blank;
         const useBrand=el('input',{type:'checkbox'});useBrand.checked=!!(window.ReelBrand&&window.ReelBrand.get());
         const brandRow=el('label',{className:'check',hidden:!(window.ReelBrand&&window.ReelBrand.get())},[useBrand,'Use my brand kit (colours, font and logo)']);
-        preview.append(field('Opening title',title,'Optional for blank templates. Leave empty for no writing.'),field('Subtitle',subtitle),brandRow,posterFields,field('Format',size,app.state.project.clips.length?'Uses your current project’s frame size and adds scenes at the end.':'Choose the shape of your new video.'));
+        const natures=window.ReelSounds&&window.ReelSounds.NATURE?Object.entries(window.ReelSounds.NATURE):[];
+        const sound=select([['auto','Matches the design'],['none','No background sound']].concat(natures),'auto');
+        const effects=el('input',{type:'checkbox',checked:true});
+        const soundFields=el('div',{},[field('Background sound',sound,'Soft and music-free. It is an ordinary audio clip: change its volume or delete it any time.'),
+            el('label',{className:'check'},[effects,'Whoosh between scenes, and the sound of writing under handwritten titles'])]);
+        soundFields.hidden=!!chosen.art;
+        preview.append(field('Opening title',title,'Optional for blank templates. Leave empty for no writing.'),field('Subtitle',subtitle),brandRow,posterFields,soundFields,field('Format',size,app.state.project.clips.length?'Uses your current project’s frame size and adds scenes at the end.':'Choose the shape of your new video.'));
         app.openDialog({title:'Start with a template',wide:true,intro:'Choose a blank design with no writing, or a ready-made video. Add your own movable text and pictures in the editor.',
             body:[grid,preview],actions:[{label:'Cancel'},{label:'Use template',primary:true,run:async d=>{
                 if(chosen.lyrics){d.close();openLyrics('gratitude');return false;}
                 const before=app.state.project;
                 d.busy(true);d.status('Creating your scenes…');
-                try{await makeTemplate(chosen.id,{brand:useBrand.checked,title:title.value,subtitle:subtitle.value,size:size.value,topic:topic.value,speaker:speaker.value,date:date.value,venue:venue.value});return true;}
+                try{await makeTemplate(chosen.id,{brand:useBrand.checked,title:title.value,subtitle:subtitle.value,size:size.value,topic:topic.value,speaker:speaker.value,date:date.value,venue:venue.value,sound:sound.value,effects:effects.checked});return true;}
                 catch(e){app.state.project=before;app.afterChange();d.status(e.message);d.busy(false);return false;}
             }}]});
     }

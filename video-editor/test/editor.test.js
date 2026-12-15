@@ -29,6 +29,7 @@ try {
     process.exit(0);
 }
 const ReelWebm = require('../webm.js');
+const ReelPackage = require('../package.js');
 
 const ROOT = path.resolve(__dirname, '..');
 const CHROMIUM_PATH = process.env.CHROMIUM_PATH ||
@@ -623,8 +624,15 @@ async function probeFile(page, bytes) {
 
         /* ----------------------------------------------------------- saves */
         const [saved] = await Promise.all([page.waitForEvent('download'), menu(page, 'file', /Save as a file/)]);
-        const savedJson = JSON.parse(fs.readFileSync(await saved.path(), 'utf8'));
-        check('Save downloads a project file with markers', savedJson.format === 'reel-project' && savedJson.markers.length === 1, savedJson.format + ' ' + JSON.stringify(savedJson.markers));
+        const savedPkg = await ReelPackage.read(new File([fs.readFileSync(await saved.path())], saved.suggestedFilename()));
+        const savedJson = savedPkg ? JSON.parse(savedPkg.project) : {};
+        const savedMedia = (await project(page)).media.length;
+        check('Save downloads one .noor file with the project, its markers and every media file inside',
+            /\.noor$/.test(saved.suggestedFilename()) && savedJson.format === 'reel-project' && savedJson.markers.length === 1 && savedPkg.media.length === savedMedia,
+            saved.suggestedFilename() + ' ' + (savedPkg ? savedPkg.media.length : 'unreadable') + ' of ' + savedMedia);
+        const [small] = await Promise.all([page.waitForEvent('download'), menu(page, 'file', /Save without media/)]);
+        const smallJson = JSON.parse(fs.readFileSync(await small.path(), 'utf8'));
+        check('Save without media still downloads the small project file', /\.reel\.json$/.test(small.suggestedFilename()) && smallJson.format === 'reel-project', small.suggestedFilename());
 
         /* ---------------------------------------------------------- export */
         p = await project(page);
@@ -2078,6 +2086,110 @@ async function probeFile(page, bytes) {
             ytSeen.start.body.snippet.title === 'Parts of a Circle #Shorts' && ytSeen.start.body.status.privacyStatus === 'unlisted' && ytSeen.start.body.status.selfDeclaredMadeForKids === false &&
             ytSeen.put && ytSeen.put.auth === 'Bearer tok-123' && ytSeen.put.size === 250000 && ytLink === 'https://youtube.com/shorts/VID42', JSON.stringify([ytSeen, ytLink]));
         await ytCtx.close();
+
+        /* --------------------------- editable videos, templates with sound, the reed pen */
+        const edCtx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1440, height: 900 } });
+        await edCtx.addInitScript(() => { try { localStorage.setItem('reel.tourDone', '1'); } catch (e) { /* none */ } });
+        await edCtx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
+        const edPage = async function () {
+            const pg = await edCtx.newPage();
+            pg.on('pageerror', (err) => errors.push(err.message));
+            await pg.goto(base + '/video-editing/?nosw');
+            if (await pg.locator('#consentGate').evaluate((d) => d.open).catch(() => false)) { await pg.check('#consentCheck'); await pg.click('#consentAgree'); }
+            await pg.waitForFunction(() => document.documentElement.dataset.ready === 'true');
+            return pg;
+        };
+        const edSum = (pg) => pg.evaluate(() => {
+            const a = window.ReelApp, p = a.state.project;
+            return { clips: p.clips.length, media: p.media.length, online: p.media.filter((m) => a.files.has(m.id)).length,
+                sounds: p.clips.filter((c) => a.T.clipKind(p, c) === 'audio').length, dip: p.clips.filter((c) => c.hand === 'dip').length, texts: p.clips.filter((c) => c.type === 'text').map((c) => c.text).sort().join('|') };
+        });
+        let ed = await edPage();
+        await menu(ed, 'create', 'Templates…');
+        await ed.locator('.modal.generic .studio-card', { hasText: 'Written with a reed pen' }).click();
+        const soundLabel = await ed.locator('.modal.generic').getByLabel('Background sound').inputValue();
+        await ed.locator('.modal.generic').getByRole('button', { name: 'Use template' }).click();
+        await ed.waitForSelector('.modal.generic', { state: 'detached', timeout: 30000 });
+        const tpl = await edSum(ed);
+        const tplTracks = await ed.evaluate(() => window.ReelApp.state.project.tracks.filter((t) => t.kind === 'audio').map((t) => t.name).join('|'));
+        check('a template comes with its sound: a background sound, whooshes between scenes and a pen writing each title',
+            soundLabel === 'auto' && tpl.sounds === 6 && /background sound/.test(tplTracks) && /whooshes/.test(tplTracks) && /writing/.test(tplTracks), tpl.sounds + ' · ' + tplTracks);
+        check('the reed-pen template writes with the dip pen', tpl.dip === 3, tpl.dip);
+        const dip = await ed.evaluate(() => {
+            const T = window.ReelApp.T, c = window.ReelApp.state.project.clips.find((x) => x.hand === 'dip');
+            const times = T.dipTimes(c), first = T.textAnimAt(c, c.start + times[0]), later = T.textAnimAt(c, c.start + T.revealSpan(c) * 0.99);
+            return { dips: times.length, firstDip: first.dip, firstReveal: first.reveal, laterReveal: later.reveal, laterDip: later.dip };
+        });
+        check('the reed pen dips into the ink pot before it writes, and writes between dips', dip.dips >= 1 && dip.firstDip > 0 && dip.firstReveal === 0 && dip.laterReveal > 0.9 && dip.laterDip === -1, JSON.stringify(dip));
+        // A dip and a written title side by side: the frame shows ink that fades between dips.
+        const inkFade = await ed.evaluate(async () => {
+            const a = window.ReelApp, T = a.T;
+            let p = a.state.project;
+            const tr = T.nextTrackId(p, 'text'); p = T.addTrack(p, 'text', 'Ink test');
+            const clip = Object.assign(T.textClip(tr, T.projectDuration(p) + 1, 'Bismillah, let us begin to write today'), { duration: 8, anim: 'handwrite', hand: 'dip', handStyle: 'emoji', writeDuration: 6, color: '#ff0000', fontSize: 60, y: 0.5, shadow: false });
+            p = T.addClip(p, clip); a.apply(p);
+            const cv = document.createElement('canvas'); cv.width = p.width; cv.height = p.height;
+            await a.renderStill(clip.start + 7.5, cv.getContext('2d'));
+            const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+            // Strong and faint red: fresh ink after a dip, and paler ink before the next one.
+            let strong = 0, faint = 0;
+            for (let i = 0; i < d.length; i += 4) { const red = d[i] - Math.max(d[i + 1], d[i + 2]); if (red > 200) strong += 1; else if (red > 40 && red < 160) faint += 1; }
+            a.apply(T.deleteClips(a.state.project, [clip.id], false));
+            return { strong: strong, faint: faint };
+        });
+        check('its ink is dark after each dip and paler as it runs low', inkFade.strong > 300 && inkFade.faint > 300, JSON.stringify(inkFade));
+        const tplSaved = await edSum(ed);
+        const [edSave] = await Promise.all([ed.waitForEvent('download'), ed.keyboard.press('Control+s')]);
+        const noorFile = path.join(os.tmpdir(), 'reel-' + process.pid + '-saved.noor');
+        await edSave.saveAs(noorFile);
+        // Editable export.
+        await ed.click('#export');
+        await ed.waitForFunction(() => !document.getElementById('export-start').disabled, null, { timeout: 20000 });
+        await ed.check('#export-editable');
+        const edOptions = await ed.locator('#export-format option').evaluateAll((os) => os.map((o) => ({ value: o.value, text: o.textContent, group: o.parentElement.label || '' })));
+        const edChoice = edOptions.find((o) => /Fast/.test(o.group)) || edOptions[0];
+        await ed.selectOption('#export-format', edChoice.value);
+        const [edVideo] = await Promise.all([ed.waitForEvent('download', { timeout: 180000 }), ed.click('#export-start')]);
+        const videoFile = path.join(os.tmpdir(), 'reel-' + process.pid + '-editable.' + edVideo.suggestedFilename().split('.').pop());
+        await edVideo.saveAs(videoFile);
+        const edNote = await ed.locator('#export-result p').first().innerText();
+        const inVideo = await ReelPackage.read(new File([fs.readFileSync(videoFile)], path.basename(videoFile)));
+        check('an editable video carries the project and its media inside it', /editable video/.test(edNote) && inVideo && inVideo.video && inVideo.media.length === tplSaved.media, edNote);
+        const playable = await probeFile(ed, fs.readFileSync(videoFile));
+        check('and still plays as an ordinary video', playable.w > 0 && playable.d > 5, JSON.stringify(playable));
+        await ed.close();
+        // Somewhere with nothing stored: open the saved file, then the video.
+        await edCtx.clearCookies();
+        const edCtx2 = await browser.newContext({ acceptDownloads: true, viewport: { width: 1440, height: 900 } });
+        await edCtx2.addInitScript(() => { try { localStorage.setItem('reel.tourDone', '1'); } catch (e) { /* none */ } });
+        await edCtx2.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
+        ed = await edCtx2.newPage();
+        ed.on('pageerror', (err) => errors.push(err.message));
+        await ed.goto(base + '/video-editing/?nosw');
+        await ed.check('#consentCheck');
+        await ed.click('#consentAgree');
+        await ed.waitForFunction(() => document.documentElement.dataset.ready === 'true');
+        await ed.setInputFiles('#open-input', noorFile);
+        await ed.waitForFunction((n) => window.ReelApp.state.project.clips.length === n && window.ReelApp.state.project.media.every((m) => window.ReelApp.files.has(m.id)), tplSaved.clips, { timeout: 20000 });
+        const reopened = await edSum(ed);
+        check('a saved .noor file opens on a fresh browser exactly as it was, every media file online', JSON.stringify(reopened) === JSON.stringify(tplSaved), JSON.stringify(reopened));
+        await ed.evaluate(() => window.ReelApp.openProjectInTab(window.ReelApp.T.createProject()));
+        await ed.setInputFiles('#import-input', videoFile);
+        const askEd = ed.locator('.modal.generic');
+        check('importing an editable video asks whether to open it for editing', await askEd.locator('h2').textContent() === 'This video can be edited');
+        await askEd.getByRole('button', { name: 'Open to edit' }).click();
+        await ed.waitForFunction((n) => window.ReelApp.state.project.clips.length === n && window.ReelApp.state.project.media.every((m) => window.ReelApp.files.has(m.id)), tplSaved.clips, { timeout: 20000 });
+        const fromVideo = await edSum(ed);
+        check('and opening it brings back every clip, title and sound to edit', JSON.stringify(fromVideo) === JSON.stringify(tplSaved), JSON.stringify(fromVideo));
+        const beforePlain = (await project(ed)).media.length;
+        await ed.setInputFiles('#import-input', videoFile);
+        await ed.locator('.modal.generic').getByRole('button', { name: 'Add as a video' }).click();
+        await ed.waitForFunction((n) => window.ReelApp.state.project.media.length === n + 1, beforePlain, { timeout: 20000 });
+        check('or it can be added as an ordinary video', (await project(ed)).media.slice(-1)[0].type === 'video');
+        await edCtx2.close();
+        await edCtx.close();
+        fs.unlinkSync(noorFile);
+        fs.unlinkSync(videoFile);
 
         /* ------------------------------------------------- first-visit tour */
         const tourCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });

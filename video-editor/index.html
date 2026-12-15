@@ -838,7 +838,7 @@ body.drawing-focus .stage {padding-left:6px;padding-right:6px;padding-bottom:6px
     <button id="new-project" class="moved" tabindex="-1" aria-hidden="true">New</button>
     <button id="open-project" class="moved" tabindex="-1" aria-hidden="true">Open</button>
     <button id="save-project" class="moved" tabindex="-1" aria-hidden="true">Save</button>
-    <input id="open-input" type="file" accept=".json,application/json" hidden>
+    <input id="open-input" type="file" accept=".noor,.json,application/json,video/mp4,video/webm,.mp4,.webm" hidden>
     <button id="export" class="primary"><svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg><span class="hide-narrow">Export</span></button>
 </header>
 
@@ -848,7 +848,7 @@ body.drawing-focus .stage {padding-left:6px;padding-right:6px;padding-bottom:6px
             <span>Media</span>
             <button id="import"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Import</button>
             <button id="mobile-close-bin" class="show-narrow icon ghost" aria-label="Close media" title="Close media">×</button>
-            <input id="import-input" type="file" multiple accept="video/*,audio/*,image/*,.pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation" hidden>
+            <input id="import-input" type="file" multiple accept="video/*,audio/*,image/*,.noor,.pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation" hidden>
         </div>
         <div class="panel-body">
             <div id="restore-banner" class="banner" hidden></div>
@@ -929,6 +929,7 @@ body.drawing-focus .stage {padding-left:6px;padding-right:6px;padding-bottom:6px
                 </select>
             </div>
             <label class="check"><input type="checkbox" id="export-watermark" checked> Add the NoorEditor.web.app watermark</label>
+            <label class="check" title="The video plays everywhere as normal. Open it in NoorEditor later and every clip, title and sound is editable again."><input type="checkbox" id="export-editable"> <span>Editable video — open it here later to keep editing<br><small class="hint">Your media goes inside, so the file is bigger.</small></span></label>
             <p id="export-summary"></p>
             <p id="export-note"></p>
         </div>
@@ -958,6 +959,7 @@ body.drawing-focus .stage {padding-left:6px;padding-right:6px;padding-bottom:6px
 <script src="timeline.js?v=dev"></script>
 <script src="audio-core.js?v=dev"></script>
 <script src="webm.js?v=dev"></script>
+<script src="package.js?v=dev"></script>
 <script src="hands.js?v=dev"></script>
 <script src="handwriting.js?v=dev"></script>
 <script src="editor.js?v=dev"></script>

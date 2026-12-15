@@ -3,6 +3,17 @@
  * Add a row whenever new words appear in the editor; anything not listed stays in English.
  */
 window.REEL_AR = [
+    // Editable videos, project files with media, templates with sound, the reed pen
+    ['Editable video — open it here later to keep editing', 'فيديو قابل للتعديل — افتحه هنا لاحقًا لمتابعة التعديل'], ['Your media goes inside, so the file is bigger.', 'وسائطك تُحفظ داخله، لذا يكون الملف أكبر.'],
+    ['Save without media (small file)', 'حفظ بدون الوسائط (ملف صغير)'], ['Save as a template file…', 'حفظ كملف قالب…'],
+    ['This video can be edited', 'هذا الفيديو قابل للتعديل'], ['Open to edit', 'افتحه للتعديل'], ['Add as a video', 'أضفه كفيديو'],
+    ['Background sound', 'صوت الخلفية'], ['Matches the design', 'يناسب التصميم'], ['No background sound', 'بدون صوت خلفية'],
+    ['Soft and music-free. It is an ordinary audio clip: change its volume or delete it any time.', 'هادئ وبلا موسيقى. إنه مقطع صوتي عادي: غيّر مستواه أو احذفه متى شئت.'],
+    ['Whoosh between scenes, and the sound of writing under handwritten titles', 'صوت انتقال بين المشاهد، وصوت الكتابة تحت العناوين المكتوبة باليد'],
+    ['Written with a reed pen', 'مكتوب بالقلم القصب'], ['INK & QALAM', 'الحبر والقلم'],
+    ['Reed pen and ink pot (dips and writes)', 'قلم قصب ومحبرة (يغمس ويكتب)'], ['Reed pen', 'قلم القصب'], ['Ink colour', 'لون الحبر'],
+    ['Like writing in the old days: the pen dips into the ink pot before it writes and again whenever its ink runs low, and the letters get a little paler before each dip. Add a Writing sound to hear the reed scratch and the dips.', 'كالكتابة في الأيام الخوالي: يُغمس القلم في المحبرة قبل الكتابة وكلما قلّ حبره، وتبهت الحروف قليلًا قبل كل غمسة. أضف صوت الكتابة لتسمع خدش القصب والغمسات.'],
+    ['Open a template file…', 'فتح ملف قالب…'], ['Save as a file', 'حفظ كملف'],
     // Upload to YouTube
     ['Upload to YouTube', 'الرفع إلى يوتيوب'], ['Upload to YouTube Shorts', 'الرفع إلى يوتيوب شورتس'], ['⬆ Upload', '⬆ ارفع'], ['Close', 'إغلاق'], ['Sign out', 'تسجيل الخروج'],
     ['Post this video on your channel without leaving the editor. The editor can only upload videos — it cannot see or change anything else on your account — and forgets the sign-in when you close the page.', 'انشر هذا الفيديو على قناتك دون مغادرة المحرر. يستطيع المحرر رفع الفيديوهات فقط — ولا يرى أو يغيّر أي شيء آخر في حسابك — وينسى تسجيل الدخول عند إغلاق الصفحة.'],

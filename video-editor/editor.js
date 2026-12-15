@@ -1132,6 +1132,11 @@
         else if (units) budget = Math.ceil(units * anim.reveal);
         // Where the writing has got to, for the hand.
         let tip = null;
+        // A dip pen's ink runs low between dips: the letters are written on a
+        // layer of their own and fade a little towards each next dip.
+        const main = c;
+        const inkFades = anim.dips > 0 && anim.unit === 'width';
+        if (inkFades) c = inkLayer(main);
         lines.forEach(function (line, i) {
             const w = widths[i];
             const left = clip.align === 'left' ? cx - blockW / 2 : clip.align === 'right' ? cx + blockW / 2 - w : cx - w / 2;
@@ -1190,11 +1195,39 @@
                 tip = { x: rtl ? left + w - shown : left + shown, y: y };
             }
         });
+        if (inkFades) {
+            fadeInk(c, lines, widths, anim.dips, function (i) {
+                const w = widths[i];
+                return { left: clip.align === 'left' ? cx - blockW / 2 : clip.align === 'right' ? cx + blockW / 2 - w : cx - w / 2, y: top + lineH * (i + 0.5) };
+            }, rtl, lineH, size);
+            main.save();
+            main.setTransform(1, 0, 0, 1, 0, 0);
+            main.globalAlpha = 1;
+            main.filter = 'none';
+            main.shadowColor = 'transparent';
+            main.drawImage(c.canvas, 0, 0);
+            main.restore();
+            c = main;
+        }
         c.shadowColor = 'transparent';
         c.shadowBlur = 0;
         c.shadowOffsetY = 0;
 
         const hand = T.handOf(clip);
+        if (hand && hand.tool === 'dip' && anim.exit < 1 && anim.dips > 0) {
+            // The ink pot sits beside the last line, and the pen goes to it to dip.
+            const w0 = widths[0];
+            const left0 = clip.align === 'left' ? cx - blockW / 2 : clip.align === 'right' ? cx + blockW / 2 - w0 : cx - w0 / 2;
+            const start = { x: rtl ? left0 + w0 : left0, y: top + lineH * 0.5 };
+            const u = Math.max(size * 0.9, H * 0.035);
+            const pot = {
+                x: Math.min(W - u * 0.9, Math.max(u * 0.9, rtl ? cx - blockW / 2 - u * 1.3 : cx + blockW / 2 + u * 1.3)),
+                y: Math.min(H - u * 1.2, top + blockH - lineH * 0.15)
+            };
+            const fadeAway = 1 - anim.exit;
+            drawInkPot(c, pot.x, pot.y, u, clip.color || '#1a1a2e', fadeAway);
+            if (anim.dip >= 0) tip = dipPath(tip || start, pot, u, anim.dip, anim.dipRound === 0 && !tip);
+        }
         if (hand && tip && anim.exit < 1) {
             const local = Math.max(0, t - clip.start);
             if (hand.tool === 'finger') {
@@ -1205,7 +1238,7 @@
                 drawHand(c, hand, tip.x, tip.y + lineH * 0.5, px, anim.exit, W, H, { press: press, id: clip.id });
             } else {
                 // The pen moves up and down through the letters as it writes.
-                const writing = anim.reveal < 1;
+                const writing = anim.reveal < 1 && !(anim.dip >= 0);
                 const bob = writing && !tip.traced ? Math.sin(local * 23) * size * 0.22 : 0;
                 // `px` is the pencil's length: about two and a half letters tall.
                 const px = Math.min(H * 0.45, Math.max(H * 0.1, size * 2.6)) * hand.size;
@@ -1213,6 +1246,124 @@
                     { angle: writing ? Math.sin(local * 9) * 0.03 : 0, ink: clip.color, id: clip.id });
             }
         }
+    }
+
+    /** A scratch canvas the size of `c`'s, cleared and set up like `c`, for a dip pen's letters. */
+    let inkScratch = null;
+    function inkLayer(c) {
+        const cv = c.canvas;
+        if (!inkScratch || inkScratch.canvas.width !== cv.width || inkScratch.canvas.height !== cv.height) {
+            const n = document.createElement('canvas');
+            n.width = cv.width;
+            n.height = cv.height;
+            inkScratch = n.getContext('2d');
+        }
+        const L = inkScratch;
+        L.setTransform(1, 0, 0, 1, 0, 0);
+        L.globalCompositeOperation = 'source-over';
+        L.globalAlpha = 1;
+        L.filter = 'none';
+        L.clearRect(0, 0, cv.width, cv.height);
+        L.setTransform(c.getTransform());
+        ['globalAlpha', 'filter', 'shadowColor', 'shadowBlur', 'shadowOffsetX', 'shadowOffsetY', 'fillStyle', 'strokeStyle',
+            'lineWidth', 'lineJoin', 'lineCap', 'font', 'direction', 'textBaseline', 'textAlign'].forEach(function (k) {
+            try { L[k] = c[k]; } catch (err) { /* not settable here */ }
+        });
+        return L;
+    }
+
+    /**
+     * Fades a dip pen's letters on its own layer: fresh ink right after each
+     * dip, a little paler as the pen runs dry towards the next one.
+     */
+    function fadeInk(L, lines, widths, dips, place, rtl, lineH, size) {
+        const total = widths.reduce((a, b) => a + b, 0);
+        if (!total) return;
+        L.save();
+        L.globalCompositeOperation = 'destination-out';
+        L.globalAlpha = 1;
+        L.filter = 'none';
+        L.shadowColor = 'transparent';
+        let cum = 0;
+        lines.forEach(function (line, i) {
+            const w = widths[i];
+            const at = place(i);
+            const xAt = (v) => rtl ? at.left + w - (v - cum) : at.left + (v - cum);
+            for (let k = 0; k < dips; k += 1) {
+                const a = k * total / dips;
+                const b = (k + 1) * total / dips;
+                const lo = Math.max(a, cum);
+                const hi = Math.min(b, cum + w);
+                if (hi <= lo) continue;
+                const g = L.createLinearGradient(xAt(a), 0, xAt(b), 0);
+                g.addColorStop(0, 'rgba(0,0,0,0)');
+                g.addColorStop(0.35, 'rgba(0,0,0,0.08)');
+                g.addColorStop(1, 'rgba(0,0,0,0.42)');
+                L.fillStyle = g;
+                // Reach past the line's ends so no stroke tip escapes the fade.
+                const padStart = lo === cum ? size * 0.6 : 0;
+                const padEnd = hi === cum + w ? size * 0.6 : 0;
+                let x1 = xAt(lo), x2 = xAt(hi);
+                if (rtl) { x1 += padStart; x2 -= padEnd; } else { x1 -= padStart; x2 += padEnd; }
+                L.fillRect(Math.min(x1, x2), at.y - lineH, Math.abs(x2 - x1), lineH * 2);
+            }
+            cum += w;
+        });
+        L.restore();
+    }
+
+    /** An ink pot with its mouth at (x, y), `u` about its height, its ink `ink`. */
+    function drawInkPot(c, x, y, u, ink, alpha) {
+        if (alpha <= 0) return;
+        c.save();
+        c.globalAlpha *= alpha;
+        c.filter = 'none';
+        const bw = u * 1.35;
+        const by = y + u * 0.62;
+        // Its shadow on the table.
+        c.fillStyle = 'rgba(0,0,0,.28)';
+        c.beginPath(); c.ellipse(x + u * 0.12, y + u * 1.12, bw * 0.62, u * 0.14, 0, 0, Math.PI * 2); c.fill();
+        // A squat glass body.
+        const body = c.createLinearGradient(x - bw / 2, 0, x + bw / 2, 0);
+        body.addColorStop(0, '#2c3646'); body.addColorStop(0.35, '#4d5d75'); body.addColorStop(1, '#141a24');
+        c.fillStyle = body;
+        c.beginPath(); c.ellipse(x, by, bw / 2, u * 0.48, 0, 0, Math.PI * 2); c.fill();
+        // The neck and the rim.
+        c.fillStyle = '#232b38';
+        c.fillRect(x - bw * 0.22, y, bw * 0.44, u * 0.25);
+        c.fillStyle = '#3d4a5e';
+        c.beginPath(); c.ellipse(x, y, bw * 0.26, u * 0.09, 0, 0, Math.PI * 2); c.fill();
+        // The ink inside.
+        c.fillStyle = /^#[0-9a-f]{6}$/i.test(ink) && !(window.ReelHands && window.ReelHands.pale(ink)) ? ink : '#151a2b';
+        c.beginPath(); c.ellipse(x, y + u * 0.01, bw * 0.2, u * 0.055, 0, 0, Math.PI * 2); c.fill();
+        // Light on the glass.
+        c.strokeStyle = 'rgba(255,255,255,.35)';
+        c.lineWidth = Math.max(1, u * 0.06);
+        c.lineCap = 'round';
+        c.beginPath(); c.ellipse(x, by, bw * 0.38, u * 0.34, 0, Math.PI * 1.05, Math.PI * 1.4); c.stroke();
+        c.restore();
+    }
+
+    /**
+     * Where the pen point is `d` (0..1) through a dip: from `from` up and over
+     * to the pot, down into the ink and out, and back to `from`. The first dip
+     * (`first`) starts at the pot and ends where the writing begins.
+     */
+    function dipPath(from, pot, u, d, first) {
+        const ease = (v) => v < 0.5 ? 2 * v * v : 1 - Math.pow(-2 * v + 2, 2) / 2;
+        const above = { x: pot.x, y: pot.y - u * 0.35 };
+        const travel = function (a, b, v) {
+            const e = ease(v);
+            return { x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e - Math.sin(Math.PI * e) * u * 0.9 };
+        };
+        const dunk = function (v) { return { x: pot.x, y: above.y + Math.sin(Math.PI * v) * u * 0.55 }; };
+        if (first) {
+            if (d < 0.5) return dunk(d / 0.5);
+            return travel(above, from, (d - 0.5) / 0.5);
+        }
+        if (d < 0.38) return travel(from, above, d / 0.38);
+        if (d < 0.62) return dunk((d - 0.38) / 0.24);
+        return travel(above, from, (d - 0.62) / 0.38);
     }
 
     /**
@@ -1584,6 +1735,28 @@
             incoming = incoming.filter((f) => decks.indexOf(f) === -1);
             setTimeout(() => window.ReelSlides.openDeck(decks[0]), 0);
         }
+        // Project files and editable videos open as projects (or, if asked, a video is just added).
+        const opens = [];
+        if (!o.fresh && window.ReelPackage) {
+            const keep = [];
+            for (const file of incoming) {
+                if (/\.json$/i.test(file.name)) { opens.push(file); continue; }
+                const named = window.ReelPackage.isPackageName(file.name);
+                let pkg = null;
+                if (named || /^video\//.test(file.type) || /\.(mp4|webm|mov|m4v)$/i.test(file.name)) {
+                    try { pkg = await window.ReelPackage.read(file); } catch (err) { pkg = null; }
+                }
+                if (!pkg) {
+                    if (named) toast(file.name + ' is not complete — it may still be downloading or was cut short.');
+                    else keep.push(file);
+                    continue;
+                }
+                const answer = pkg.video ? await askEditable(file, pkg) : 'edit';
+                if (answer === 'edit') opens.push(pkg);
+                else if (answer === 'video') keep.push(file);
+            }
+            incoming = keep;
+        }
         for (const file of incoming) {
             const type = mediaType(file);
             if (!type) { toast(file.name + ' is not a video, audio or image file.'); continue; }
@@ -1633,6 +1806,10 @@
             else afterChange();
         }
         updateRestoreBanner();
+        for (const item of opens) {
+            if (item instanceof Blob) await openProjectFile(item);
+            else await openPackage(item);
+        }
         return ids;
     }
 
@@ -2376,7 +2553,9 @@
             { section: 'Project', label: 'New project', run: newProject },
             { section: 'Project', label: 'New tab', run: newTab },
             { section: 'Project', label: 'Open a project file…', run: function () { $('open-input').click(); } },
-            { section: 'Project', label: 'Save as a file (Ctrl+S)', run: saveProject }
+            { section: 'Project', label: 'Save as a file (Ctrl+S)', run: saveProject },
+            { section: 'Project', label: 'Save without media (small file)', run: function () { saveProject(true); } },
+            { section: 'Project', label: 'Save as a template file…', run: saveTemplateFile }
         ].concat(tools.filter((t) => t.section === 'Project')).concat([
             { section: 'Media', label: 'Import video, audio or pictures…', run: function () { $('import').click(); } },
             { section: 'Media', label: 'Save this frame as a picture', run: snapshot },
@@ -2982,14 +3161,14 @@
         const hand = tools.indexOf(clip.hand) !== -1 ? clip.hand : 'none';
         const realistic = clip.handStyle === 'realistic';
         const out = [chooser('Hand', hand, [['none', 'No hand']].concat(tools.map((k) => [k, H.TOOLS[k]])),
-            (v) => T.updateClip(state.project, clip.id, { hand: v, handStyle: v !== 'pen' && v !== 'finger' && realistic ? 'sketch' : clip.handStyle }))];
+            (v) => T.updateClip(state.project, clip.id, { hand: v, handStyle: v !== 'pen' && v !== 'finger' && v !== 'dip' && realistic ? 'sketch' : clip.handStyle }))];
         if (hand === 'none') return out;
         const styles = hand === 'finger'
             ? [['realistic', 'Real hand · typing finger'], ['emoji', 'Illustrated typing hand']]
             : Object.keys(H.STYLES).map((k) => [k, H.STYLES[k]]);
         const chosenStyle = hand === 'finger' ? (clip.handStyle === 'realistic' ? 'realistic' : 'emoji') : (H.STYLES[clip.handStyle] ? clip.handStyle : 'emoji');
         out.push(chooser('Hand style', chosenStyle, styles,
-            (v) => T.updateClip(state.project, clip.id, { handStyle: v, hand: v === 'realistic' && hand !== 'finger' ? 'pen' : hand })));
+            (v) => T.updateClip(state.project, clip.id, { handStyle: v, hand: v === 'realistic' && hand !== 'finger' && hand !== 'dip' ? 'pen' : hand })));
         if (!realistic) out.push(chooser('Skin', H.SKINS[clip.handSkin] ? clip.handSkin : 'yellow', Object.keys(H.SKINS).map((k) => [k, H.SKINS[k].label]),
             (v) => T.updateClip(state.project, clip.id, { handSkin: v })));
         out.push(slider(clip, 'Hand size', (c) => Math.round((c.handSize || 1) * 100), (v) => ({ handSize: v / 100 }), { min: 20, max: 400, step: 5, show: pct }));
@@ -3001,6 +3180,7 @@
         if (clip.anim === 'handwrite') out.push(slider(clip, 'Write time', c => c.writeDuration || c.duration * .75,
             v => ({ writeDuration: v }), { min: .5, max: Math.max(.5,clip.duration*.9), step: .1, show: secs }));
         out.push(el('p', { className: 'hint', text: 'Hand size changes only the hand, not the text. Preview and exported video use the same size.' }));
+        if (hand === 'dip') out.push(el('p', { className: 'hint', text: 'Like writing in the old days: the pen dips into the ink pot before it writes and again whenever its ink runs low, and the letters get a little paler before each dip. Add a Writing sound to hear the reed scratch and the dips.' }));
         if (hand === 'pen' && realistic) {
             // The photographed pen, black or painted another colour.
             const now = (clip.penColor || '#1b1b1d').toLowerCase();
@@ -3017,7 +3197,7 @@
             out.push(el('p', { className: 'hint', text: 'Want a pencil, a marker or a fountain pen? Choose it under Hand.' }));
         }
         if (hand !== 'finger' && !realistic) {
-            const toolName = { pencil: 'Pencil', marker: 'Marker', fountain: 'Fountain pen' }[hand] || 'Pen';
+            const toolName = { pencil: 'Pencil', marker: 'Marker', fountain: 'Fountain pen', dip: 'Ink' }[hand] || 'Pen';
             const own = /^#[0-9a-f]{6}$/i.test(clip.penColor || '');
             const sameAs = clip.type === 'draw' ? 'Same as the drawing' : 'Same as the text';
             out.push(chooser(toolName + ' colour', own ? 'own' : 'ink', [['ink', sameAs], ['own', 'Choose a colour']], function (v) {
@@ -3097,7 +3277,7 @@
         if (actions.length) box.append(group('Tools', [el('div', { className: 'row-buttons' }, actions)]));
 
         if (clip.type === 'text') {
-            if (T.REVEAL_ANIMS.includes(clip.anim)) box.append(group('Writing hand', handControls(clip, ['pen', 'pencil', 'marker', 'fountain', 'finger'])));
+            if (T.REVEAL_ANIMS.includes(clip.anim)) box.append(group('Writing hand', handControls(clip, ['pen', 'pencil', 'marker', 'fountain', 'dip', 'finger'])));
             if (clip.lyricStyle) box.append(group('Lyrics', [
                 select_(clip, 'Style', 'lyricStyle', [['karaoke','Word highlight'],['plain','Plain captions']]),
                 colour(clip, 'Highlight', 'lyricHighlight')
@@ -3153,7 +3333,8 @@
                 window.ReelSounds && window.ReelSounds.addWritingSound ? control('Writing sound', el('div', { className: 'row-buttons' }, [
                     button('Chalk', function () { writingSound(clip.id, 'chalk'); }, { title: 'Chalk on a board, one stroke as each letter appears' }),
                     button('Pencil', function () { writingSound(clip.id, 'pencil'); }, { title: 'Pencil on paper, one stroke as each letter appears' }),
-                    button('Keys', function () { writingSound(clip.id, 'typing'); }, { title: 'Keyboard typing, one key as each letter appears' })
+                    button('Keys', function () { writingSound(clip.id, 'typing'); }, { title: 'Keyboard typing, one key as each letter appears' }),
+                    button('Reed pen', function () { writingSound(clip.id, 'quill'); }, { title: 'A reed pen scratching on paper, with the clink of each dip in the ink pot' })
                 ])) : null
             ].concat(writingSoundControls(clip), [
                 clip.anim && T.MOVES.indexOf(clip.anim) !== -1
@@ -4242,11 +4423,112 @@
         if (window.ReelStore) window.ReelStore.keepOnly(otherTabsMedia());
     }
 
-    function saveProject() {
+    /** Biggest project file saved with its media inside; above this, Save writes the small file. */
+    const PACKAGE_LIMIT = 2 * 1024 * 1024 * 1024;
+
+    /** The media of `p` that is open in this visit, ready to go inside a package; and the names of any that are not. */
+    function packageMedia(p) {
+        const media = [];
+        const missing = [];
+        p.media.forEach(function (m) {
+            const f = files.get(m.id);
+            if (f && f.file) media.push({ id: m.id, name: m.name || f.file.name, type: f.file.type || m.mime || '', lastModified: f.file.lastModified, blob: f.file });
+            else missing.push(m.name);
+        });
+        return { media: media, missing: missing, bytes: media.reduce((s, m) => s + m.blob.size, 0) };
+    }
+
+    /** What goes inside a package for the current project: { project, name, kind, media }, plus the media summary. */
+    function packageOf(kind) {
+        const pk = packageMedia(state.project);
+        return { pk: pk, o: { project: T.serialize(state.project), name: state.project.name, kind: kind || 'project', media: pk.media } };
+    }
+
+    /**
+     * Saves the project as one file with every media file inside (name.noor),
+     * so it opens again anywhere exactly as it was. `small` (or a project too
+     * big for one file) saves only the project, without the media (.reel.json).
+     */
+    function saveProject(small) {
+        const name = safeName(state.project.name);
+        const pack = small === true || !window.ReelPackage ? null : packageOf('project');
+        if (pack && pack.pk.bytes <= PACKAGE_LIMIT) {
+            download(window.ReelPackage.build(pack.o), name + '.' + window.ReelPackage.EXT);
+            tabs[activeTab].saved = state.project;
+            const n = pack.pk.media.length;
+            toast('Saved with ' + (n ? n + ' media file' + (n === 1 ? '' : 's') + ' inside (' + formatBytes(pack.pk.bytes) + ')' : 'everything inside') +
+                '. Open it here any time to keep editing.' +
+                (pack.pk.missing.length ? ' Not inside (offline): ' + pack.pk.missing.slice(0, 3).join(', ') + (pack.pk.missing.length > 3 ? '…' : '') + '.' : ''));
+            return;
+        }
         const blob = new Blob([T.serialize(state.project)], { type: 'application/json' });
-        download(blob, safeName(state.project.name) + '.reel.json');
+        download(blob, name + '.reel.json');
         tabs[activeTab].saved = state.project;
-        toast('Saved. Media files are not inside it — keep them alongside the project.');
+        toast(pack ? 'Your media is over ' + formatBytes(PACKAGE_LIMIT) + ', so it was saved without it — keep the media files alongside the project.'
+            : 'Saved without media — keep the media files alongside the project.');
+    }
+
+    /** Saves the project as a template file: opening it adds all of it — media and sound too — to any project. */
+    function saveTemplateFile() {
+        if (!state.project.clips.length) { toast('Add something to the timeline first, then save it as a template.'); return; }
+        if (!window.ReelPackage) return;
+        const pack = packageOf('template');
+        if (pack.pk.bytes > PACKAGE_LIMIT) { toast('This project’s media is over ' + formatBytes(PACKAGE_LIMIT) + ' — too big for a template file.'); return; }
+        download(window.ReelPackage.build(pack.o), safeName(state.project.name) + ' template.' + window.ReelPackage.EXT);
+        toast('Template saved (' + formatBytes(pack.pk.bytes) + ' of media and sound inside). Open it on any device to add it to a video, or keep it in Create ▸ My templates.');
+    }
+
+    /**
+     * Opens a package (a .noor file or an editable video): its project in this
+     * tab when it is empty, else in a new tab, with every media file back online.
+     * A template package is added to the current project instead.
+     */
+    async function openPackage(pkg) {
+        pause();
+        if (pkg.kind === 'template' && window.ReelCreator && window.ReelCreator.usePersonal) {
+            await window.ReelCreator.usePersonal({
+                name: pkg.name, project: T.deserialize(pkg.project),
+                media: pkg.media.map((m) => ({ id: m.id, file: m.file, name: m.file.name, type: m.file.type }))
+            });
+            return true;
+        }
+        const p = T.deserialize(pkg.project);
+        const empty = !state.project.clips.length && !state.project.media.length;
+        if (empty) await loadProject(p);
+        else if (!openProjectInTab(p)) return false;
+        for (const m of pkg.media) {
+            if (!T.getMedia(state.project, m.id)) continue;
+            try {
+                await attachFile(m.id, m.file);
+                if (window.ReelStore) window.ReelStore.keep(m.id, m.file);
+            } catch (err) { /* stays offline; the media bin offers Relink */ }
+        }
+        tabs[activeTab].saved = state.project;
+        afterChange();
+        updateRestoreBanner();
+        zoomToFit();
+        const offline = state.project.media.filter((m) => !files.has(m.id)).length;
+        toast('Opened “' + (state.project.name || 'Untitled project') + '” — every clip, title and sound can be edited again.' +
+            (offline ? ' ' + offline + ' media file' + (offline === 1 ? ' was' : 's were') + ' not inside; import ' + (offline === 1 ? 'it' : 'them') + ' to bring them back.' : ''));
+        return true;
+    }
+
+    /** Asks what to do with an editable video: resolves to 'edit', 'video' or 'cancel'. */
+    function askEditable(file, pkg) {
+        return new Promise(function (resolve) {
+            let answer = 'cancel';
+            openDialog({
+                title: 'This video can be edited',
+                intro: '“' + file.name + '” was made in NoorEditor as an editable video. Open its project to change anything in it, or add it as an ordinary video.',
+                body: [el('p', { className: 'hint', text: (pkg.media.length ? pkg.media.length + ' media file' + (pkg.media.length === 1 ? '' : 's') + ' inside. ' : '') + 'The project opens ' + (state.project.clips.length ? 'in a new tab.' : 'here.') })],
+                onClose: function () { resolve(answer); },
+                actions: [
+                    { label: 'Cancel' },
+                    { label: 'Add as a video', run: function () { answer = 'video'; return true; } },
+                    { label: 'Open to edit', primary: true, run: function () { answer = 'edit'; return true; } }
+                ]
+            });
+        });
     }
 
     /** Loads a project, reconnecting its media from this visit or from browser storage. */
@@ -4272,6 +4554,10 @@
 
     async function openProjectFile(file) {
         try {
+            const pkg = window.ReelPackage ? await window.ReelPackage.read(file) : null;
+            if (pkg) { await openPackage(pkg); return; }
+            if (window.ReelPackage && window.ReelPackage.isPackageName(file.name)) throw new Error(file.name + ' is not complete — it may still be downloading or was cut short.');
+            if (/^video\//.test(file.type) || /\.(mp4|webm|mov|m4v)$/i.test(file.name)) throw new Error(file.name + ' is an ordinary video, not an editable one. Use Import to add it.');
             await loadProject(T.deserialize(await file.text()));
             const offline = state.project.media.filter((m) => !files.has(m.id)).length;
             toast(offline ? 'Opened. Import its ' + offline + ' media file' + (offline === 1 ? '' : 's') + ' to bring them online.' : 'Opened.');
@@ -4648,13 +4934,29 @@
         deliverExport(blob, job.format.ext);
     }
 
-    function deliverExport(blob, ext) {
+    /** Whether the export should be an editable video (remembered between visits). */
+    function wantEditable() {
+        const box = $('export-editable');
+        return !!(box && box.checked && window.ReelPackage);
+    }
+
+    function deliverExport(video, ext) {
         const name = safeName(state.project.name) + '.' + ext;
+        let blob = video;
+        let editable = '';
+        if (wantEditable() && (ext === 'mp4' || ext === 'webm')) {
+            const pack = packageOf('project');
+            if (pack.pk.bytes <= PACKAGE_LIMIT) {
+                blob = window.ReelPackage.embed(video, ext, pack.o);
+                editable = ' It is an editable video: open or import it here later and every clip, title and sound can be changed again.' +
+                    (pack.pk.missing.length ? ' (' + pack.pk.missing.length + ' offline media file' + (pack.pk.missing.length === 1 ? ' is' : 's are') + ' not inside.)' : '');
+            } else editable = ' Your media is over ' + formatBytes(PACKAGE_LIMIT) + ', so this video is not editable — use File ▸ Save without media instead.';
+        }
         const url = URL.createObjectURL(blob);
         const result = $('export-result');
         result.textContent = '';
         result.append(
-            el('p', { text: 'Done — ' + formatBytes(blob.size) + '. Your download should start; if not, use the link.' }),
+            el('p', { text: 'Done — ' + formatBytes(blob.size) + '. Your download should start; if not, use the link.' + editable }),
             el('a', { href: url, download: name, id: 'export-download', text: 'Download ' + name }),
             shareRow(blob, name)
         );
@@ -4791,13 +5093,15 @@
 
     $('import').addEventListener('click', function () { wakeAudio(); relinkTarget = null; $('import-input').click(); });
     $('import-input').addEventListener('change', async function (e) {
-        const ids = await importFiles(e.target.files);
+        // Cleared at once, so the same file can be chosen again straight away.
+        const chosen = Array.from(e.target.files || []);
         e.target.value = '';
+        const ids = await importFiles(chosen);
         if (ids.length) toast(ids.length === 1 ? 'Imported. Double-click it or drag it onto the timeline.' : 'Imported ' + ids.length + ' files.');
     });
 
     $('new-project').addEventListener('click', newProject);
-    $('save-project').addEventListener('click', saveProject);
+    $('save-project').addEventListener('click', function () { saveProject(); });
     $('open-project').addEventListener('click', function () { $('open-input').click(); });
     $('open-input').addEventListener('change', function (e) {
         if (e.target.files[0]) openProjectFile(e.target.files[0]);
@@ -4839,6 +5143,10 @@
     });
 
     $('export').addEventListener('click', function () { wakeAudio(); openExport(); });
+    if ($('export-editable')) {
+        $('export-editable').checked = storage((s) => s.getItem('reel.exportEditable')) === '1';
+        $('export-editable').addEventListener('change', function (e) { storage((s) => s.setItem('reel.exportEditable', e.target.checked ? '1' : '0')); });
+    }
     $('export-format').addEventListener('change', updateExportNote);
     $('export-start').addEventListener('click', startExport);
     $('export-cancel').addEventListener('click', closeExport);
@@ -5065,6 +5373,9 @@
         imageFor: imageFor,
         makeCard: makeCard,
         openProjectInTab: openProjectInTab,
+        /** { pk: { media, missing, bytes }, o } for ReelPackage.build/embed of the current project. */
+        packageOf: packageOf,
+        openPackage: openPackage,
         focusLibraryProject: focusLibraryProject,
         addTitleTrack: function (p, name) { const id = T.nextTrackId(p, 'text'); return { project: T.addTrack(p, 'text', name), id: id }; },
         showAbout: showAbout,
