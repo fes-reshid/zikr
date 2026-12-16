@@ -25,6 +25,7 @@
     const GIS = 'https://accounts.google.com/gsi/client';
     const SCOPE = 'https://www.googleapis.com/auth/youtube.upload';
     const UPLOAD = 'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status';
+    const THUMBNAIL = 'https://www.googleapis.com/upload/youtube/v3/thumbnails/set';
     const AUTO_KEY = 'reel.youtubeAuto';
     const PRIVACY = { public: 'Public', unlisted: 'Unlisted — only people with the link', private: 'Private — only you' };
 
@@ -163,6 +164,28 @@
             });
         }
 
+        /**
+         * Sets the uploaded video's thumbnail. Resolves to '' when it worked,
+         * or to why not — the upload itself still counts.
+         */
+        async function sendThumbnail(id, picture) {
+            try {
+                const r = await fetch(THUMBNAIL + '?videoId=' + encodeURIComponent(id) + '&uploadType=media', {
+                    method: 'POST',
+                    headers: { Authorization: 'Bearer ' + token.value, 'Content-Type': picture.type || 'image/jpeg' },
+                    body: picture
+                });
+                if (r.ok) return '';
+                const body = await r.json().catch(() => null);
+                const reason = body && body.error && body.error.errors && body.error.errors[0] && body.error.errors[0].reason;
+                if (r.status === 403) return 'YouTube did not take the thumbnail: custom thumbnails need a verified channel (youtube.com/verify). Once verified, set it in YouTube Studio with the downloaded JPG.';
+                if (reason === 'mediaBodyTooLarge' || r.status === 413) return 'YouTube did not take the thumbnail: it must be under 2 MB.';
+                return 'YouTube did not take the thumbnail (' + (reason || r.status) + '). Set it in YouTube Studio with the downloaded JPG.';
+            } catch (err) {
+                return 'The thumbnail could not be sent. Set it in YouTube Studio with the downloaded JPG.';
+            }
+        }
+
         /** The upload window for one video. `auto` starts the upload at once (when already signed in). */
         function open(target, file, caption, auto) {
             const shorts = target.id === 'shorts';
@@ -173,6 +196,11 @@
             const privacy = el('select', null, Object.keys(PRIVACY).map((k) => el('option', { value: k, text: PRIVACY[k] })));
             privacy.value = 'public';
             const kids = el('input', { type: 'checkbox' });
+            const picture = caption.thumbnail || null;
+            const useThumb = el('input', { type: 'checkbox' });
+            useThumb.checked = !!picture;
+            const thumbUrl = picture ? URL.createObjectURL(picture) : '';
+            const thumbRow = picture ? el('label', { className: 'check yt-thumb' }, [useThumb, el('img', { src: thumbUrl, alt: 'Thumbnail' }), ' Use my thumbnail']) : null;
             const autoBox = el('input', { type: 'checkbox' });
             autoBox.checked = autoOn();
             autoBox.addEventListener('change', () => store((s) => s.setItem(AUTO_KEY, autoBox.checked ? '1' : '0')));
@@ -202,13 +230,19 @@
                     });
                     const link = watchUrl(id, shorts);
                     bar.value = 1;
+                    let thumbNote = '';
+                    if (picture && useThumb.checked) {
+                        d.status('Setting the thumbnail…');
+                        thumbNote = await sendThumbnail(id, picture);
+                    }
                     d.status('');
-                    done.replaceChildren(
-                        el('p', { text: 'Uploaded to ' + where + '. YouTube may take a few minutes to finish processing it.' }),
+                    done.replaceChildren.apply(done, [
+                        el('p', { text: 'Uploaded to ' + where + (picture && useThumb.checked && !thumbNote ? ' with your thumbnail' : '') + '. YouTube may take a few minutes to finish processing it.' }),
+                        thumbNote ? el('p', { className: 'hint', text: thumbNote }) : null,
                         el('div', { className: 'row-buttons' }, [
                             el('a', { href: link, target: '_blank', rel: 'noopener', className: 'button primary', text: 'Open on YouTube' }),
                             el('button', { type: 'button', text: 'Copy link', onclick: function () { navigator.clipboard.writeText(link).then(() => app.toast('Link copied.'), () => app.toast(link)); } })
-                        ]));
+                        ])].filter(Boolean));
                     done.hidden = false;
                     upload.hidden = true;
                     app.toast('Uploaded to ' + where + '.');
@@ -228,6 +262,7 @@
                 intro: 'Post this video on your channel without leaving the editor. The editor can only upload videos — it cannot see or change anything else on your account — and forgets the sign-in when you close the page.',
                 body: [el('div', { className: 'row-buttons' }, [who, outBtn]),
                     app.dialogField('Title', title), app.dialogField('Description', desc), app.dialogField('Who can watch', privacy),
+                    thumbRow,
                     el('label', { className: 'check' }, [kids, ' This video is made for kids']),
                     el('label', { className: 'check' }, [autoBox, ' Upload by itself after every export to ' + where + ' while I am signed in']),
                     bar, done],

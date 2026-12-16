@@ -628,6 +628,9 @@
             moveBlur = 0;
             c.restore();
         });
+        // The chosen thumbnail as the export's first frame, which most apps show before it plays.
+        const cover = state.exporting && state.exporting.cover;
+        if (cover && t < cover.until && !o.project) c.drawImage(cover.canvas, 0, 0, W, H);
         if (p.progressBar) {
             // A thin bar along the bottom that fills as the video plays (for Shorts).
             const total = T.projectDuration(p);
@@ -4668,6 +4671,329 @@
         }, 'image/png');
     }
 
+    /**
+     * Draws the frame at `t` onto `ctx` once the pictures and videos it shows are ready;
+     * `o.project` draws a variant of the project (e.g. without its titles).
+     */
+async function renderStillAt(t, ctx, o) {
+        syncMedia(t, false);
+        const waits = T.mediaAt(state.project, t).map(function (m) {
+            const e = pool.get(m.clip.id);
+            if (!e || !e.el) return null;
+            if (!e.el.seeking && e.el.readyState >= 2) return null;
+            return waitFor(e.el, e.el.seeking ? 'seeked' : 'loadeddata', 4000).catch(() => null);
+        }).filter(Boolean);
+        // Pictures not shown yet are still loading.
+        T.renderLayers(state.project, t).forEach(function (l) {
+            const m = l.clip.mediaId && T.getMedia(state.project, l.clip.mediaId);
+            if (!m || m.type !== 'image') return;
+            const img = imageFor(l.clip.mediaId);
+            if (img && !(img.complete && img.naturalWidth)) waits.push(waitFor(img, 'load', 4000).catch(() => null));
+        });
+        await Promise.all(waits);
+        await new Promise((r) => requestAnimationFrame(() => r()));
+        drawFrame(t, Object.assign({ ctx: ctx }, o));
+    }
+
+    /* -------------------------------------------------------------- thumbnail */
+
+    /*
+     * The picture people see before they press play: a moment from the video
+     * or a picture of your own, with a few big words on it if you like. It is
+     * kept on the project as { at, src, text, first } (no undo step), shown
+     * as the first frame of the export, put into MP4s as their cover and sent
+     * to YouTube with an upload.
+     */
+    const THUMB_STRIP = 6;
+    let thumbCanvas = null;
+    let thumbQueue = Promise.resolve();
+    let thumbTimer = 0;
+    let lastThumb = null; // { blob, url } of the last export's thumbnail
+    const thumbImages = new Map();
+
+    function thumbOf() { return state.project.thumbnail || {}; }
+
+    /** Changes the thumbnail settings, kept with the project but without an undo step. */
+    function setThumb(patch) {
+        const next = Object.assign({}, thumbOf(), patch);
+        Object.keys(next).forEach(function (k) { if (next[k] === undefined || next[k] === '') delete next[k]; });
+        state.project.thumbnail = next;
+        persist();
+    }
+
+    /** The moment the thumbnail shows: the one chosen, else the playhead, else a quarter in. */
+    function thumbAt() {
+        const d = duration();
+        const th = thumbOf();
+        if (th.at >= 0 && th.at <= d) return th.at;
+        if (state.time > 0 && state.time < d) return state.time;
+        return d * 0.25;
+    }
+
+    /** Runs thumbnail drawing one job at a time: they share the preview's video elements. */
+    function thumbJob(fn) {
+        const run = thumbQueue.then(fn, fn);
+        thumbQueue = run.catch(() => null);
+        return run;
+    }
+
+    function thumbImage(src) {
+        let img = thumbImages.get(src);
+        if (!img) {
+            img = new Image();
+            img.src = src;
+            thumbImages.set(src, img);
+        }
+        if (img.complete && img.naturalWidth) return Promise.resolve(img);
+        return waitFor(img, 'load', 8000).then(() => img, () => null);
+    }
+
+    /** Draws `img` to fill W×H, cropping what does not fit. */
+    function coverFit(c, img, W, H) {
+        const s = Math.max(W / img.naturalWidth, H / img.naturalHeight);
+        const w = img.naturalWidth * s;
+        const h = img.naturalHeight * s;
+        c.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
+    }
+
+    const THUMB_FONT = '"Cairo", "Noto Naskh Arabic", system-ui, sans-serif';
+
+    /** Big words with a thick outline across the lower part of the picture. */
+    function drawThumbText(c, text, W, H) {
+        const words = String(text).trim().split(/\s+/).filter(Boolean);
+        if (!words.length) return;
+        const maxW = W * 0.88;
+        const short = Math.min(W, H);
+        let size = Math.round(short * 0.15);
+        let lines = [];
+        for (; size > 12; size = Math.round(size * 0.9)) {
+            c.font = '700 ' + size + 'px ' + THUMB_FONT;
+            lines = [];
+            let line = '';
+            words.forEach(function (w) {
+                const next = line ? line + ' ' + w : w;
+                if (line && c.measureText(next).width > maxW) { lines.push(line); line = w; } else line = next;
+            });
+            if (line) lines.push(line);
+            if (lines.length <= 3 && lines.every((l) => c.measureText(l).width <= maxW)) break;
+        }
+        const gap = size * 1.18;
+        const bottom = H - short * 0.08;
+        const top = bottom - gap * lines.length;
+        c.save();
+        const shade = c.createLinearGradient(0, top - size, 0, H);
+        shade.addColorStop(0, 'rgba(0,0,0,0)');
+        shade.addColorStop(1, 'rgba(0,0,0,.6)');
+        c.fillStyle = shade;
+        c.fillRect(0, top - size, W, H - top + size);
+        c.textAlign = 'center';
+        c.textBaseline = 'alphabetic';
+        c.direction = /[\u0600-\u06FF]/.test(text) ? 'rtl' : 'ltr';
+        c.lineJoin = 'round';
+        c.lineWidth = Math.max(4, size * 0.16);
+        c.strokeStyle = '#000';
+        c.fillStyle = '#fff';
+        lines.forEach(function (l, i) {
+            const y = top + gap * (i + 0.85);
+            c.strokeText(l, W / 2, y);
+            c.fillText(l, W / 2, y);
+        });
+        c.restore();
+    }
+
+    /** Puts the preview back on the playhead after drawing other moments. */
+    function backToPlayhead() {
+        syncMedia(state.time, false);
+        requestDraw();
+    }
+
+    /** Draws the thumbnail at full size: a canvas the size of the video. */
+    function composeThumb() {
+        return thumbJob(async function () {
+            const p = state.project;
+            const th = thumbOf();
+            const cv = thumbCanvas || (thumbCanvas = document.createElement('canvas'));
+            cv.width = p.width;
+            cv.height = p.height;
+            const c = cv.getContext('2d');
+            const img = th.src ? await thumbImage(th.src) : null;
+            if (img) {
+                c.fillStyle = '#000';
+                c.fillRect(0, 0, cv.width, cv.height);
+                coverFit(c, img, cv.width, cv.height);
+            } else {
+                await renderStillAt(thumbAt(), c);
+            }
+            if (th.text) {
+                if (document.fonts && document.fonts.load) await Promise.race([document.fonts.load('700 40px Cairo', 'بسم Abc').catch(() => null), new Promise((r) => setTimeout(r, 3000))]);
+                drawThumbText(c, th.text, cv.width, cv.height);
+            }
+            return cv;
+        });
+    }
+
+    /** The thumbnail as a JPEG under 2 MB (YouTube's limit). */
+    async function thumbJpeg(cv) {
+        const toBlob = (from, q) => new Promise((r) => from.toBlob(r, 'image/jpeg', q));
+        let blob = await toBlob(cv, 0.9);
+        if (blob && blob.size > 2e6) blob = await toBlob(cv, 0.75);
+        if (blob && blob.size > 2e6) {
+            const small = document.createElement('canvas');
+            const s = 1280 / Math.max(cv.width, cv.height);
+            small.width = Math.round(cv.width * s);
+            small.height = Math.round(cv.height * s);
+            small.getContext('2d').drawImage(cv, 0, 0, small.width, small.height);
+            blob = await toBlob(small, 0.85);
+        }
+        return blob;
+    }
+
+    /** Shows the thumbnail in the export window. */
+    async function showThumb() {
+        const cv = await composeThumb();
+        if (state.exporting) return;
+        const pv = $('thumb-preview');
+        const s = 480 / Math.max(cv.width, cv.height);
+        pv.width = Math.round(cv.width * s);
+        pv.height = Math.round(cv.height * s);
+        pv.getContext('2d').drawImage(cv, 0, 0, pv.width, pv.height);
+        const th = thumbOf();
+        $('thumb-frame').hidden = !th.src;
+        $('thumb-at').disabled = !!th.src;
+        $('thumb-at-out').textContent = th.src ? '' : fmt(thumbAt());
+        $('thumb-strip').querySelectorAll('button').forEach(function (b) {
+            b.setAttribute('aria-checked', String(!th.src && Math.abs(Number(b.dataset.at) - thumbAt()) < 1 / state.project.fps));
+        });
+        backToPlayhead();
+    }
+
+    function showThumbSoon() {
+        clearTimeout(thumbTimer);
+        thumbTimer = setTimeout(showThumb, 120);
+    }
+
+    /** A row of moments across the video to pick from. */
+    async function thumbStrip() {
+        const strip = $('thumb-strip');
+        strip.textContent = '';
+        const p = state.project;
+        const d = duration();
+        const work = document.createElement('canvas');
+        work.width = p.width;
+        work.height = p.height;
+        const wc = work.getContext('2d');
+        const s = 160 / Math.max(p.width, p.height);
+        for (let i = 0; i < THUMB_STRIP; i += 1) {
+            const at = Math.round(d * (i + 0.5) / THUMB_STRIP * p.fps) / p.fps;
+            const small = el('canvas', { width: Math.round(p.width * s), height: Math.round(p.height * s) });
+            const b = el('button', { type: 'button', role: 'radio', title: 'Use the moment at ' + fmt(at), 'aria-label': 'Moment at ' + fmt(at), 'aria-checked': 'false' }, [small]);
+            b.dataset.at = String(at);
+            b.addEventListener('click', function () { pickThumbAt(at); });
+            strip.append(b);
+        }
+        for (const b of Array.from(strip.children)) {
+            // Stops once the export starts: a real-time export plays the same video elements.
+            if ($('export-dialog').hidden || state.exporting || $('export-setup').hidden) break;
+            await thumbJob(() => renderStillAt(Number(b.dataset.at), wc));
+            const small = b.firstChild;
+            small.getContext('2d').drawImage(work, 0, 0, small.width, small.height);
+        }
+        if (!state.exporting) backToPlayhead();
+    }
+
+    function pickThumbAt(at) {
+        setThumb({ at: T.clamp(at, 0, duration()), src: undefined });
+        $('thumb-at').value = String(thumbAt());
+        showThumb();
+    }
+
+    /** Fills the thumbnail part of the export window. */
+    function openThumb() {
+        if (!$('export-thumb')) return;
+        const th = thumbOf();
+        const p = state.project;
+        $('thumb-at').max = String(duration());
+        $('thumb-at').step = String(1 / p.fps);
+        $('thumb-at').value = String(thumbAt());
+        $('thumb-text').value = th.text || '';
+        $('thumb-first').checked = th.first !== false;
+        // The strip's buttons are made at once; its pictures and the preview take turns drawing.
+        const strip = thumbStrip();
+        Promise.all([strip, showThumb()]).catch((err) => console.warn('Thumbnail:', err));
+    }
+
+    /** A picture chosen for the thumbnail, made no bigger than it needs to be and kept with the project. */
+    async function useThumbPicture(file) {
+        if (!file || !/^image\//.test(file.type)) { toast('Choose a picture (JPG, PNG or WebP).'); return; }
+        const url = URL.createObjectURL(file);
+        try {
+            const img = new Image();
+            img.src = url;
+            await waitFor(img, 'load', 10000);
+            const p = state.project;
+            // 1280 pixels across is what YouTube asks for, and keeps the saved project small.
+            const s = Math.min(1, Math.min(1280, Math.max(p.width, p.height)) / Math.max(img.naturalWidth, img.naturalHeight));
+            const cv = document.createElement('canvas');
+            cv.width = Math.round(img.naturalWidth * s);
+            cv.height = Math.round(img.naturalHeight * s);
+            cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+            setThumb({ src: cv.toDataURL('image/jpeg', 0.85) });
+            showThumb();
+        } catch (err) {
+            toast('That picture could not be opened.');
+        } finally {
+            URL.revokeObjectURL(url);
+        }
+    }
+
+    async function saveThumb() {
+        const blob = await thumbJpeg(await composeThumb());
+        if (blob) download(blob, safeName(state.project.name) + ' thumbnail.jpg');
+        backToPlayhead();
+    }
+
+    if ($('export-thumb')) {
+        $('thumb-at').addEventListener('input', function (e) {
+            setThumb({ at: Number(e.target.value) });
+            $('thumb-at-out').textContent = fmt(thumbAt());
+            showThumbSoon();
+        });
+        $('thumb-text').addEventListener('input', function (e) { setThumb({ text: e.target.value.trim() ? e.target.value : undefined }); showThumbSoon(); });
+        $('thumb-first').addEventListener('change', function (e) { setThumb({ first: e.target.checked ? undefined : false }); });
+        $('thumb-upload').addEventListener('click', function () { $('thumb-input').click(); });
+        $('thumb-input').addEventListener('change', function (e) {
+            const f = e.target.files && e.target.files[0];
+            e.target.value = '';
+            if (f) useThumbPicture(f);
+        });
+        $('thumb-frame').addEventListener('click', function () { pickThumbAt(thumbAt()); });
+        $('thumb-save').addEventListener('click', saveThumb);
+        $('export-thumb').open = storage((s) => s.getItem('reel.thumbOpen')) !== '0';
+        $('export-thumb').addEventListener('toggle', function (e) { storage((s) => s.setItem('reel.thumbOpen', e.target.open ? '1' : '0')); });
+    }
+
+    /** Readies the thumbnail for an export: its JPEG, and the cover for the first frame if wanted. */
+    async function thumbForExport(until) {
+        if (lastThumb) { URL.revokeObjectURL(lastThumb.url); lastThumb = null; }
+        if (!$('export-thumb')) return null;
+        try {
+            const cv = await composeThumb();
+            const blob = await thumbJpeg(cv);
+            backToPlayhead();
+            if (blob) lastThumb = { blob: blob, url: URL.createObjectURL(blob) };
+            if (thumbOf().first !== false) {
+                const copy = document.createElement('canvas');
+                copy.width = cv.width;
+                copy.height = cv.height;
+                copy.getContext('2d').drawImage(cv, 0, 0);
+                return { canvas: copy, until: until };
+            }
+        } catch (err) {
+            console.warn('Thumbnail:', err);
+        }
+        return null;
+    }
+
     /* ----------------------------------------------------------------- export */
 
     const REALTIME_FORMATS = [
@@ -4807,6 +5133,7 @@
         $('export-dialog').hidden = false;
         const p = state.project;
         $('export-summary').textContent = p.width + '×' + p.height + ' · ' + p.fps + ' fps · ' + fmt(duration()) + ' long';
+        openThumb();
 
         let fast = [];
         if (window.ReelFastExport) {
@@ -4889,12 +5216,15 @@
                 return;
             }
         }
-        if (choice.kind === 'fast') return startFastExport(choice);
-        return startRealtimeExport(choice);
+        // The thumbnail shows for the first frame (a few in real time, where the first may be missed).
+        $('export-status').textContent = 'Making the thumbnail…';
+        const cover = await thumbForExport((choice.kind === 'fast' ? 0.5 : 3) / state.project.fps);
+        if (choice.kind === 'fast') return startFastExport(choice, cover);
+        return startRealtimeExport(choice, cover);
     }
 
-    async function startFastExport(choice) {
-        const job = { kind: 'fast', cancelled: false, started: performance.now() };
+    async function startFastExport(choice, cover) {
+        const job = { kind: 'fast', cancelled: false, started: performance.now(), cover: cover };
         state.exporting = job;
         try {
             const blob = await window.ReelFastExport.run({
@@ -4917,10 +5247,10 @@
         requestDraw();
     }
 
-    async function startRealtimeExport(format) {
+    async function startRealtimeExport(format, cover) {
         const a = wakeAudio();
         if (a && a.ctx.state === 'suspended') { try { await a.ctx.resume(); } catch (err) { /* export silently */ } }
-        const job = { kind: 'realtime', format: format, chunks: [], cancelled: false, recorder: null, started: performance.now() };
+        const job = { kind: 'realtime', format: format, chunks: [], cancelled: false, recorder: null, started: performance.now(), cover: cover };
         state.exporting = job;
         selectOnly(null);
         seek(0);
@@ -4997,14 +5327,23 @@
         return !!(box && box.checked && window.ReelPackage);
     }
 
-    function deliverExport(video, ext) {
+    async function deliverExport(video, ext) {
         const name = safeName(state.project.name) + '.' + ext;
         let blob = video;
         let editable = '';
+        const thumb = lastThumb;
+        let covered = '';
+        if (thumb && ext === 'mp4' && window.ReelCover) {
+            $('export-status').textContent = 'Adding the thumbnail…';
+            try {
+                const withCover = await window.ReelCover.embed(blob, new Uint8Array(await thumb.blob.arrayBuffer()));
+                if (withCover) { blob = withCover; covered = ' The thumbnail is inside as its cover picture.'; }
+            } catch (err) { console.warn('Cover:', err); }
+        }
         if (wantEditable() && (ext === 'mp4' || ext === 'webm')) {
             const pack = packageOf('project');
             if (pack.pk.bytes <= PACKAGE_LIMIT) {
-                blob = window.ReelPackage.embed(video, ext, pack.o);
+                blob = window.ReelPackage.embed(blob, ext, pack.o);
                 editable = ' It is an editable video: open or import it here later and every clip, title and sound can be changed again.' +
                     (pack.pk.missing.length ? ' (' + pack.pk.missing.length + ' offline media file' + (pack.pk.missing.length === 1 ? ' is' : 's are') + ' not inside.)' : '');
             } else editable = ' Your media is over ' + formatBytes(PACKAGE_LIMIT) + ', so this video is not editable — use File ▸ Save without media instead.';
@@ -5013,8 +5352,12 @@
         const result = $('export-result');
         result.textContent = '';
         result.append(
-            el('p', { text: 'Done — ' + formatBytes(blob.size) + '. Your download should start; if not, use the link.' + editable }),
+            el('p', { text: 'Done — ' + formatBytes(blob.size) + '. Your download should start; if not, use the link.' + covered + editable }),
             el('a', { href: url, download: name, id: 'export-download', text: 'Download ' + name }),
+            thumb ? el('div', { className: 'thumb-done' }, [
+                el('img', { src: thumb.url, alt: 'The thumbnail' }),
+                el('a', { href: thumb.url, download: safeName(state.project.name) + ' thumbnail.jpg', id: 'export-thumb-download', text: 'Download the thumbnail (JPG)' })
+            ]) : null,
             shareRow(blob, name)
         );
         $('export-progress').hidden = true;
@@ -5095,7 +5438,8 @@
         sites.sort((x, y) => (y === exportTarget) - (x === exportTarget)); // the chosen site first
         // YouTube and Shorts upload straight from here when the host has set up Google sign-in (publish.js).
         const P = window.ReelPublish;
-        const caption = function (t) { return { title: captionTitle(), description: 'Made with ' + site + (t.tag ? '\n\n' + t.tag : '') }; };
+        const thumb = lastThumb;
+        const caption = function (t) { return { title: captionTitle(), description: 'Made with ' + site + (t.tag ? '\n\n' + t.tag : ''), thumbnail: thumb ? thumb.blob : null }; };
         const buttons = sites.map(function (t) {
             const direct = !!(P && P.can && P.can(t));
             return el('button', {
@@ -5447,25 +5791,7 @@
          * Draws the frame at `t` onto `ctx` once the pictures and videos it shows are ready;
          * `o.project` draws a variant of the project (e.g. without its titles).
          */
-        renderStill: async function (t, ctx, o) {
-            syncMedia(t, false);
-            const waits = T.mediaAt(state.project, t).map(function (m) {
-                const e = pool.get(m.clip.id);
-                if (!e || !e.el) return null;
-                if (!e.el.seeking && e.el.readyState >= 2) return null;
-                return waitFor(e.el, e.el.seeking ? 'seeked' : 'loadeddata', 4000).catch(() => null);
-            }).filter(Boolean);
-            // Pictures not shown yet are still loading.
-            T.renderLayers(state.project, t).forEach(function (l) {
-                const m = l.clip.mediaId && T.getMedia(state.project, l.clip.mediaId);
-                if (!m || m.type !== 'image') return;
-                const img = imageFor(l.clip.mediaId);
-                if (img && !(img.complete && img.naturalWidth)) waits.push(waitFor(img, 'load', 4000).catch(() => null));
-            });
-            await Promise.all(waits);
-            await new Promise((r) => requestAnimationFrame(() => r()));
-            drawFrame(t, Object.assign({ ctx: ctx }, o));
-        },
+        renderStill: renderStillAt,
         setTimelineHeight: setTimelineHeight,
         timelineHeight: timelineHeight,
         /** Where hands were drawn in the last preview frame, in frame pixels: [{ id, x, y, w, h }]. */

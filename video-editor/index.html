@@ -309,6 +309,7 @@ body.preview-wide .col-resizer, body.drawing-focus .col-resizer, body.drawing-fo
 .yt-progress { width: 100%; height: 14px; margin: 8px 0; }
 .yt-done { margin-top: 8px; }
 .yt-account { align-self: center; }
+.yt-thumb img { width: 80px; max-height: 60px; object-fit: contain; border-radius: 4px; background: #000; }
 .math-key { min-width: 38px; height: 38px; padding: 0 6px; font-size: 19px; font-family: "Cambria Math", "STIX Two Math", serif; }
 .shortcuts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; color: var(--muted); }
 kbd { justify-self: start; font-family: var(--mono); font-size: 11px; background: var(--panel-3); border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; color: var(--text); white-space: nowrap; }
@@ -398,6 +399,19 @@ kbd { justify-self: start; font-family: var(--mono); font-size: 11px; background
 .dialog .actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 progress { width: 100%; height: 8px; accent-color: var(--accent); }
 .export-result a { color: var(--accent); font-weight: 600; }
+#export-dialog .dialog { width: min(540px, 100%); max-height: calc(100vh - 32px); overflow: auto; }
+.export-thumb { border: 1px solid var(--line-2); border-radius: 10px; padding: 8px 12px; background: var(--panel-2); }
+.export-thumb summary { cursor: pointer; font-weight: 600; }
+.thumb-body { display: grid; gap: 8px; margin-top: 10px; }
+#thumb-preview { display: block; margin: 0 auto; width: auto; height: auto; max-width: 100%; max-height: 220px; background: #000; border-radius: 8px; }
+.thumb-strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+.thumb-strip button { padding: 0; border: 2px solid transparent; border-radius: 6px; background: #000; overflow: hidden; line-height: 0; }
+.thumb-strip button[aria-checked="true"] { border-color: var(--accent); }
+.thumb-strip canvas { display: block; width: 100%; height: auto; max-height: 90px; object-fit: contain; }
+.thumb-done { display: flex; gap: 10px; align-items: center; }
+.thumb-done img { width: 96px; max-height: 96px; object-fit: contain; border-radius: 6px; background: #000; }
+.thumb-body .field { grid-template-columns: 90px minmax(0, 1fr) 44px; }
+.thumb-body .field:has(#thumb-text) { grid-template-columns: 90px minmax(0, 1fr); }
 .toast {
     position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 70;
     background: var(--panel-3); border: 1px solid var(--line-2); border-radius: 8px; padding: 8px 14px;
@@ -930,6 +944,22 @@ body.drawing-focus .stage {padding-left:6px;padding-right:6px;padding-bottom:6px
             </div>
             <label class="check"><input type="checkbox" id="export-watermark" checked> Add the NoorEditor.web.app watermark</label>
             <label class="check" title="The video plays everywhere as normal. Open it in NoorEditor later and every clip, title and sound is editable again."><input type="checkbox" id="export-editable"> <span>Editable video — open it here later to keep editing<br><small class="hint">Your media goes inside, so the file is bigger.</small></span></label>
+            <details id="export-thumb" class="export-thumb" open>
+                <summary>Thumbnail <small class="hint">— the picture people see before they press play</small></summary>
+                <div class="thumb-body">
+                    <canvas id="thumb-preview" width="320" height="180" aria-label="Thumbnail preview"></canvas>
+                    <div id="thumb-strip" class="thumb-strip" role="radiogroup" aria-label="Moments to choose from"></div>
+                    <div class="field"><label for="thumb-at">Moment</label><input type="range" id="thumb-at" min="0" max="1" step="0.01" value="0" aria-label="Pick a moment for the thumbnail"><output id="thumb-at-out"></output></div>
+                    <div class="row-buttons">
+                        <button type="button" id="thumb-upload">Upload a picture…</button>
+                        <button type="button" id="thumb-frame" hidden>Use a moment from the video</button>
+                        <button type="button" id="thumb-save" title="Download the thumbnail as a JPG picture">Download JPG</button>
+                        <input type="file" id="thumb-input" accept="image/*" hidden>
+                    </div>
+                    <div class="field"><label for="thumb-text">Words on it</label><input type="text" id="thumb-text" maxlength="80" placeholder="Optional — a few big words to catch the eye"></div>
+                    <label class="check"><input type="checkbox" id="thumb-first" checked> <span>Show it as the first frame too<br><small class="hint">WhatsApp, Telegram and most apps show the first frame before the video plays. MP4 files also carry it as their cover, and YouTube uploads use it.</small></span></label>
+                </div>
+            </details>
             <p id="export-summary"></p>
             <p id="export-note"></p>
         </div>
@@ -960,6 +990,7 @@ body.drawing-focus .stage {padding-left:6px;padding-right:6px;padding-bottom:6px
 <script src="audio-core.js?v=dev"></script>
 <script src="webm.js?v=dev"></script>
 <script src="package.js?v=dev"></script>
+<script src="cover.js?v=dev"></script>
 <script src="hands.js?v=dev"></script>
 <script src="handwriting.js?v=dev"></script>
 <script src="editor.js?v=dev"></script>

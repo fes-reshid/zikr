@@ -30,6 +30,7 @@ try {
 }
 const ReelWebm = require('../webm.js');
 const ReelPackage = require('../package.js');
+const ReelCover = require('../cover.js');
 
 const ROOT = path.resolve(__dirname, '..');
 const CHROMIUM_PATH = process.env.CHROMIUM_PATH ||
@@ -2050,7 +2051,7 @@ async function probeFile(page, bytes) {
         const ytCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
         await ytCtx.addInitScript(() => { try { localStorage.setItem('reel.tourDone', '1'); } catch (e) { /* none */ } window.REEL_CONFIG = { youtubeClientId: 'test-client.apps.googleusercontent.com' }; });
         await ytCtx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
-        const ytSeen = { scopes: [], start: null, put: null };
+        const ytSeen = { scopes: [], start: null, put: null, thumb: null };
         await ytCtx.route('https://accounts.google.com/gsi/client', (r) => r.fulfill({ status: 200, contentType: 'application/javascript', body:
             'window.google={accounts:{oauth2:{initTokenClient:function(o){window.__ytScope=o.scope;window.__ytClient=o.client_id;return{requestAccessToken:function(){setTimeout(function(){o.callback({access_token:"tok-123",expires_in:3600});},50);}};},revoke:function(t,cb){cb&&cb();}}}};' }));
         await ytCtx.route(/googleapis\.com\/upload\/youtube\/v3\/videos\?uploadType=resumable/, function (route) {
@@ -2064,6 +2065,12 @@ async function probeFile(page, bytes) {
             ytSeen.put = { auth: req.headers().authorization, size: (req.postDataBuffer() || Buffer.alloc(0)).length };
             return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ id: 'VID42' }) });
         });
+        await ytCtx.route(/googleapis\.com\/upload\/youtube\/v3\/thumbnails\/set/, function (route) {
+            const req = route.request();
+            if (req.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': '*' } });
+            ytSeen.thumb = { url: req.url(), auth: req.headers().authorization, type: req.headers()['content-type'], size: (req.postDataBuffer() || Buffer.alloc(0)).length };
+            return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: '{}' });
+        });
         const yt = await ytCtx.newPage();
         await yt.goto(base + '/video-editing/');
         await yt.check('#consentCheck');
@@ -2071,7 +2078,7 @@ async function probeFile(page, bytes) {
         await yt.waitForFunction(() => document.documentElement.dataset.ready === 'true');
         const ytCan = await yt.evaluate(() => [window.ReelPublish.can({ id: 'shorts' }), window.ReelPublish.can({ id: 'youtube' }), window.ReelPublish.can({ id: 'tiktok' })]);
         check('with a Google client ID, YouTube and Shorts can be uploaded straight from the editor', ytCan.join() === 'true,true,false', ytCan.join());
-        await yt.evaluate(() => { window.ReelPublish.open({ id: 'shorts' }, new File([new Uint8Array(250000)], 'Parts of a Circle.mp4', { type: 'video/mp4' }), { title: 'Parts of a Circle', description: 'Made with nooreditor.web.app' }); });
+        await yt.evaluate(() => { window.ReelPublish.open({ id: 'shorts' }, new File([new Uint8Array(250000)], 'Parts of a Circle.mp4', { type: 'video/mp4' }), { title: 'Parts of a Circle', description: 'Made with nooreditor.web.app', thumbnail: new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), new Uint8Array(5000)], { type: 'image/jpeg' }) }); });
         const ytBox = yt.locator('.modal.generic');
         check('the upload window asks for a title, who can watch, and whether it is for kids', await ytBox.getByLabel('Title', { exact: true }).inputValue() === 'Parts of a Circle #Shorts' &&
             await ytBox.getByLabel('Who can watch', { exact: true }).isVisible() && /Not signed in/.test(await ytBox.textContent()));
@@ -2085,6 +2092,9 @@ async function probeFile(page, bytes) {
             ytSeen.start && ytSeen.start.auth === 'Bearer tok-123' && ytSeen.start.type === 'video/mp4' && ytSeen.start.length === '250000' &&
             ytSeen.start.body.snippet.title === 'Parts of a Circle #Shorts' && ytSeen.start.body.status.privacyStatus === 'unlisted' && ytSeen.start.body.status.selfDeclaredMadeForKids === false &&
             ytSeen.put && ytSeen.put.auth === 'Bearer tok-123' && ytSeen.put.size === 250000 && ytLink === 'https://youtube.com/shorts/VID42', JSON.stringify([ytSeen, ytLink]));
+        check('and the thumbnail chosen at export is set on the new video',
+            ytSeen.thumb && /videoId=VID42/.test(ytSeen.thumb.url) && ytSeen.thumb.auth === 'Bearer tok-123' && ytSeen.thumb.type === 'image/jpeg' && ytSeen.thumb.size === 5004 &&
+            /with your thumbnail/.test(await ytBox.textContent()), JSON.stringify(ytSeen.thumb));
         await ytCtx.close();
 
         /* --------------------------- editable videos, templates with sound, the feather quill */
@@ -2167,6 +2177,29 @@ async function probeFile(page, bytes) {
         await ed.click('#export');
         await ed.waitForFunction(() => !document.getElementById('export-start').disabled, null, { timeout: 20000 });
         await ed.check('#export-editable');
+        // Choose the thumbnail: a moment from the strip, with words on it.
+        await ed.waitForFunction(() => document.querySelectorAll('#thumb-strip button').length === 6);
+        await ed.locator('#thumb-strip button').nth(3).click();
+        await ed.fill('#thumb-text', 'Learn to write');
+        const thumbSet = await ed.evaluate(() => window.ReelApp.state.project.thumbnail);
+        const stripAt = Number(await ed.locator('#thumb-strip button').nth(3).getAttribute('data-at'));
+        check('a thumbnail can be chosen from moments in the video, with words on it', thumbSet && thumbSet.at === stripAt && thumbSet.text === 'Learn to write' &&
+            await ed.locator('#thumb-strip button').nth(3).getAttribute('aria-checked') === 'true', JSON.stringify(thumbSet));
+        const coverPx = await ed.evaluate(async () => {
+            // The chosen picture is the export's first frame, and only that.
+            const a = window.ReelApp, p = a.state.project;
+            const red = document.createElement('canvas'); red.width = 4; red.height = 4;
+            const rc = red.getContext('2d'); rc.fillStyle = '#ff0000'; rc.fillRect(0, 0, 4, 4);
+            const cv = document.createElement('canvas'); cv.width = p.width; cv.height = p.height;
+            const c = cv.getContext('2d');
+            const px = () => Array.from(c.getImageData(p.width / 2, p.height / 2, 1, 1).data.slice(0, 3));
+            a.state.exporting = { kind: 'fast', cover: { canvas: red, until: 0.5 / p.fps } };
+            a.drawFrame(0, { ctx: c }); const first = px();
+            a.drawFrame(1 / p.fps, { ctx: c }); const second = px();
+            a.state.exporting = null;
+            return { first: first, second: second };
+        });
+        check('it is shown as the first frame of the export', coverPx.first.join() === '255,0,0' && coverPx.second.join() !== '255,0,0', JSON.stringify(coverPx));
         const edOptions = await ed.locator('#export-format option').evaluateAll((os) => os.map((o) => ({ value: o.value, text: o.textContent, group: o.parentElement.label || '' })));
         const edChoice = edOptions.find((o) => /Fast/.test(o.group)) || edOptions[0];
         await ed.selectOption('#export-format', edChoice.value);
@@ -2178,6 +2211,10 @@ async function probeFile(page, bytes) {
         check('an editable video carries the project and its media inside it', /editable video/.test(edNote) && inVideo && inVideo.video && inVideo.media.length === tplSaved.media, edNote);
         const playable = await probeFile(ed, fs.readFileSync(videoFile));
         check('and still plays as an ordinary video', playable.w > 0 && playable.d > 5, JSON.stringify(playable));
+        const coverArt = /\.mp4$/.test(videoFile) ? await ReelCover.find(new Blob([fs.readFileSync(videoFile)])) : { type: 'jpeg', skipped: true };
+        const thumbLink = await ed.locator('#export-thumb-download').getAttribute('download');
+        check('an MP4 carries the thumbnail as its cover picture, and the JPG can be downloaded', coverArt && coverArt.type === 'jpeg' && /thumbnail\.jpg$/.test(thumbLink) &&
+            JSON.parse(inVideo.project).thumbnail.text === 'Learn to write', JSON.stringify([coverArt && coverArt.type, thumbLink]));
         await ed.close();
         // Somewhere with nothing stored: open the saved file, then the video.
         await edCtx.clearCookies();

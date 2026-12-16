@@ -3,6 +3,17 @@
  * Add a row whenever new words appear in the editor; anything not listed stays in English.
  */
 window.REEL_AR = [
+    // The thumbnail chosen at export
+    ['Thumbnail', 'الصورة المصغّرة'], ['— the picture people see before they press play', '— الصورة التي يراها الناس قبل أن يشغّلوا الفيديو'],
+    ['Moment', 'اللحظة'], ['Upload a picture…', 'ارفع صورة…'], ['Use a moment from the video', 'استخدم لحظة من الفيديو'], ['Download JPG', 'نزّل JPG'],
+    ['Download the thumbnail as a JPG picture', 'نزّل الصورة المصغّرة كصورة JPG'], ['Words on it', 'كلمات عليها'], ['Optional — a few big words to catch the eye', 'اختياري — كلمات قليلة كبيرة تلفت النظر'],
+    ['Show it as the first frame too', 'اعرضها كأول لقطة أيضًا'],
+    ['WhatsApp, Telegram and most apps show the first frame before the video plays. MP4 files also carry it as their cover, and YouTube uploads use it.', 'واتساب وتيليجرام ومعظم التطبيقات تعرض أول لقطة قبل تشغيل الفيديو. ملفات MP4 تحملها أيضًا كغلاف، ورفع يوتيوب يستخدمها.'],
+    ['Making the thumbnail…', 'أصنع الصورة المصغّرة…'], ['Adding the thumbnail…', 'أضيف الصورة المصغّرة…'], ['Download the thumbnail (JPG)', 'نزّل الصورة المصغّرة (JPG)'],
+    ['Use my thumbnail', 'استخدم صورتي المصغّرة'], ['Setting the thumbnail…', 'أضبط الصورة المصغّرة…'],
+    ['Choose a picture (JPG, PNG or WebP).', 'اختر صورة (JPG أو PNG أو WebP).'], ['That picture could not be opened.', 'تعذّر فتح هذه الصورة.'],
+    [/^Use the moment at (.+)$/, (m) => 'استخدم اللحظة عند ' + m[1]], [/^Moment at (.+)$/, (m) => 'اللحظة عند ' + m[1]],
+    [/^Done — (.+?)\. Your download should start; if not, use the link\. The thumbnail is inside as its cover picture\.(.*)$/, (m) => 'تم — ' + m[1] + '. يجب أن يبدأ التنزيل؛ وإن لم يبدأ فاستخدم الرابط. الصورة المصغّرة داخله كصورة غلاف.' + m[2]],
     // Editable videos, project files with media, templates with sound, the feather quill
     ['Editable video — open it here later to keep editing', 'فيديو قابل للتعديل — افتحه هنا لاحقًا لمتابعة التعديل'], ['Your media goes inside, so the file is bigger.', 'وسائطك تُحفظ داخله، لذا يكون الملف أكبر.'],
     ['Save without media (small file)', 'حفظ بدون الوسائط (ملف صغير)'], ['Save as a template file…', 'حفظ كملف قالب…'],
