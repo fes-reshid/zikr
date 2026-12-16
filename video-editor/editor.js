@@ -714,20 +714,79 @@
      *   watermark: 'NoorEditor.web.app',      // the text in the corner
      *   siteUrl: 'https://nooreditor.web.app', // shared with exported videos
      *   canRemoveWatermark: () => bool | Promise<bool>,  // e.g. a paid plan
+     *   canUseHandwriting: () => bool | Promise<bool>,  // export handwriting (e.g. a paid plan);
+     *                                         //   without it handwriting is free. Anyone may try it; only export asks.
      *   upgrade: (reason) => {},              // shows the host's upgrade offer
      *   features: { readAloud: false }        // switch tools off
      * }. Call ReelApp.refreshPlan() when the visitor's plan changes.
      */
-    const CONFIG = Object.assign({ watermark: 'NoorEditor.web.app', siteUrl: 'https://nooreditor.web.app', canRemoveWatermark: null, upgrade: null, features: {} }, window.REEL_CONFIG || {});
+    const CONFIG = Object.assign({ watermark: 'NoorEditor.web.app', siteUrl: 'https://nooreditor.web.app', canRemoveWatermark: null, canUseHandwriting: null, upgrade: null, features: {} }, window.REEL_CONFIG || {});
     let mayRemoveWatermark = !CONFIG.canRemoveWatermark;
+    let mayHandwrite = !CONFIG.canUseHandwriting;
+    /** Asks the host about the visitor's plan again. Resolves to whether the watermark may come off. */
     function refreshPlan() {
-        if (!CONFIG.canRemoveWatermark) return Promise.resolve(true);
-        return Promise.resolve().then(CONFIG.canRemoveWatermark).catch(() => false).then(function (ok) {
-            mayRemoveWatermark = !!ok;
+        const hand = refreshHandwriting();
+        if (!CONFIG.canRemoveWatermark) return hand.then(() => true);
+        return Promise.all([hand, Promise.resolve().then(CONFIG.canRemoveWatermark).catch(() => false)]).then(function (r) {
+            mayRemoveWatermark = !!r[1];
             requestDraw();
             if ($('export-watermark')) $('export-watermark').checked = watermarkOn();
             return mayRemoveWatermark;
         });
+    }
+
+    /*
+     * Handwriting as a paid feature, when the host says so: titles written by
+     * hand, drawings with a hand, the pens and the feather quill. Everyone can
+     * add and watch them in the editor; exporting a video with them asks for
+     * the host's plan. The PRO badge shows wherever the host prices it.
+     */
+    const handwritingIsPro = !!CONFIG.canUseHandwriting;
+    function refreshHandwriting() {
+        if (!handwritingIsPro) return Promise.resolve(true);
+        return Promise.resolve().then(CONFIG.canUseHandwriting).catch(() => false).then(function (ok) {
+            mayHandwrite = !!ok;
+            showProBadges();
+            return mayHandwrite;
+        });
+    }
+
+    function showProBadges() {
+        const b = $('add-handwrite');
+        if (!b || !handwritingIsPro) return;
+        let badge = b.querySelector('.pro-badge');
+        if (!badge) { badge = el('span', { className: 'pro-badge', text: 'PRO' }); b.append(badge); }
+        b.title = mayHandwrite ? 'Add a title that a hand writes out (W) — a Pro feature, included for you'
+            : 'Add a title that a hand writes out (W) — try it free; exporting handwriting needs Pro';
+    }
+
+    /** Whether this project may be exported: true, or the handwriting clips that need the plan. */
+    async function handwritingBlocks() {
+        if (!handwritingIsPro) return null;
+        const clips = T.handwritingClips(state.project);
+        if (!clips.length || await refreshHandwriting()) return null;
+        return clips;
+    }
+
+    function goPro(reason) {
+        if (CONFIG.upgrade) CONFIG.upgrade(reason); else toast('This needs a paid plan on this site.');
+    }
+
+    /** A note in the export window when the video has handwriting the plan does not cover. */
+    async function handwritingNote() {
+        const box = $('export-pro');
+        if (!box) return;
+        box.hidden = true;
+        box.textContent = '';
+        const clips = await handwritingBlocks();
+        if (!clips) return;
+        box.append(
+            el('p', { text: '✍ This video has handwriting (' + clips.length + ' ' + (clips.length === 1 ? 'clip' : 'clips') + '). Handwriting is a Pro feature: try it as much as you like here — exporting it needs Pro.' }),
+            el('div', { className: 'fit-actions' }, [
+                el('button', { type: 'button', className: 'primary', text: '⭐ Go Pro', onclick: function () { goPro('handwriting'); } }),
+                el('button', { type: 'button', text: 'Show me the handwriting', onclick: function () { closeExport(); seek(clips[0].start + 0.5); selectOnly(clips[0].id); } })
+            ]));
+        box.hidden = false;
     }
 
     /** Whether the mark is drawn: always while the host says it may not be removed. */
@@ -3167,6 +3226,13 @@
         const keep = function (p) { rememberWritingHand(T.getClip(p, clip.id)); return p; };
         const out = [chooser('Hand', hand, [['none', 'No hand']].concat(tools.map((k) => [k, H.TOOLS[k]])),
             (v) => keep(T.updateClip(state.project, clip.id, { hand: v, handStyle: v !== 'pen' && v !== 'finger' && v !== 'dip' && realistic ? 'sketch' : clip.handStyle })))];
+        if (handwritingIsPro && !mayHandwrite) {
+            out.push(el('div', { className: 'hand-pro' }, [
+                el('span', { className: 'pro-badge', text: 'PRO' }),
+                el('span', { className: 'hint', text: 'Handwriting is a Pro feature: try it here as much as you like; exporting it needs Pro.' }),
+                button('⭐ Go Pro', function () { goPro('handwriting'); })
+            ]));
+        }
         if (hand === 'none') return out;
         const styles = hand === 'finger'
             ? [['realistic', 'Real hand · typing finger'], ['emoji', 'Illustrated typing hand']]
@@ -5018,6 +5084,7 @@ async function renderStillAt(t, ctx, o) {
     $('export-watermark').addEventListener('change', function () { setWatermark($('export-watermark').checked); });
     $('export-watermark').nextSibling.textContent = ' Add the ' + WATERMARK + ' watermark';
     refreshPlan();
+    showProBadges();
 
     /*
      * Where the video will be posted. Each choice checks the frame shape and
@@ -5133,6 +5200,7 @@ async function renderStillAt(t, ctx, o) {
         $('export-dialog').hidden = false;
         const p = state.project;
         $('export-summary').textContent = p.width + '×' + p.height + ' · ' + p.fps + ' fps · ' + fmt(duration()) + ' long';
+        handwritingNote();
         openThumb();
 
         let fast = [];
@@ -5197,6 +5265,11 @@ async function renderStillAt(t, ctx, o) {
     async function startExport() {
         const choice = exportChoices[Number($('export-format').value) || 0];
         if (!choice) return;
+        if (await handwritingBlocks()) {
+            await handwritingNote();
+            goPro('handwriting');
+            return;
+        }
         $('export-setup').hidden = true;
         $('export-progress').hidden = false;
         $('export-start').hidden = true;

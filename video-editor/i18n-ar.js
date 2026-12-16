@@ -3,6 +3,12 @@
  * Add a row whenever new words appear in the editor; anything not listed stays in English.
  */
 window.REEL_AR = [
+    // Handwriting as a Pro feature
+    ['PRO', 'PRO'], ['⭐ Go Pro', '⭐ اشترك في Pro'], ['Show me the handwriting', 'أرني الكتابة اليدوية'],
+    ['Handwriting is a Pro feature: try it here as much as you like; exporting it needs Pro.', 'الكتابة اليدوية ميزة في Pro: جرّبها هنا كما تشاء؛ وتصديرها يحتاج إلى Pro.'],
+    ['Add a title that a hand writes out (W) — a Pro feature, included for you', 'أضف عنوانًا تكتبه يد (W) — ميزة Pro مشمولة لك'],
+    ['Add a title that a hand writes out (W) — try it free; exporting handwriting needs Pro', 'أضف عنوانًا تكتبه يد (W) — جرّبه مجانًا؛ تصدير الكتابة اليدوية يحتاج إلى Pro'],
+    [/^✍ This video has handwriting \((\d+) clips?\)\. Handwriting is a Pro feature: try it as much as you like here — exporting it needs Pro\.$/, (m) => '✍ في هذا الفيديو كتابة يدوية (' + m[1] + ' مقطع). الكتابة اليدوية ميزة في Pro: جرّبها هنا كما تشاء — وتصديرها يحتاج إلى Pro.'],
     // The thumbnail chosen at export
     ['Thumbnail', 'الصورة المصغّرة'], ['— the picture people see before they press play', '— الصورة التي يراها الناس قبل أن يشغّلوا الفيديو'],
     ['Moment', 'اللحظة'], ['Upload a picture…', 'ارفع صورة…'], ['Use a moment from the video', 'استخدم لحظة من الفيديو'], ['Download JPG', 'نزّل JPG'],

@@ -1759,7 +1759,7 @@ async function probeFile(page, bytes) {
         await hosted.addInitScript(function () {
             window.REEL_CONFIG = {
                 watermark: 'nooreditor.app', siteUrl: 'https://nooreditor.app', features: { readAloud: false, ai: true },
-                canRemoveWatermark: () => window.__pro === true, upgrade: (why) => { window.__upgrade = why; }
+                canRemoveWatermark: () => window.__pro === true, canUseHandwriting: () => window.__pro === true, upgrade: (why) => { window.__upgrade = why; }
             };
         });
         await hosted.goto(base + '/video-editing/');
@@ -1771,7 +1771,32 @@ async function probeFile(page, bytes) {
         await hosted.waitForTimeout(200);
         check('a host can brand the watermark and keep it on free plans, showing its upgrade offer', label === 'Add the nooreditor.app watermark' &&
             await hosted.locator('#export-watermark').isChecked() && await hosted.evaluate(() => window.__upgrade) === 'watermark', label);
+        // Handwriting is Pro where the host prices it: anyone can try it, export asks for the plan.
+        await hosted.click('#export-cancel');
+        await hosted.evaluate(() => {
+            const a = window.ReelApp, T = a.T;
+            let p = a.state.project;
+            const tr = T.nextTrackId(p, 'text'); p = T.addTrack(p, 'text', 'Pro test');
+            p = T.addClip(p, Object.assign(T.textClip(tr, 0, 'Written by hand'), { duration: 3, anim: 'handwrite', hand: 'pen', handStyle: 'emoji' }));
+            a.apply(p);
+        });
+        const badge = await hosted.locator('#add-handwrite .pro-badge').textContent().catch(() => '');
+        await hosted.click('#export');
+        await hosted.waitForFunction(() => !document.getElementById('export-start').disabled, null, { timeout: 20000 });
+        await hosted.locator('#export-pro').waitFor({ state: 'visible', timeout: 5000 });
+        const proNote = await hosted.locator('#export-pro').textContent();
+        await hosted.evaluate(() => { window.__upgrade = null; });
+        await hosted.click('#export-start');
+        await hosted.waitForTimeout(300);
+        check('handwriting shows PRO, can be tried, and exporting it asks for the paid plan', badge === 'PRO' && /handwriting is a Pro feature/i.test(proNote) &&
+            await hosted.evaluate(() => window.__upgrade) === 'handwriting' && await hosted.locator('#export-setup').isVisible() && !(await hosted.evaluate(() => window.Reel.exporting)), proNote);
         await hosted.evaluate(() => { window.__pro = true; return window.ReelApp.refreshPlan(); });
+        await hosted.click('#export-cancel');
+        await hosted.click('#export');
+        await hosted.waitForFunction(() => !document.getElementById('export-start').disabled, null, { timeout: 20000 });
+        await hosted.waitForTimeout(300);
+        check('and on the paid plan it exports like anything else', await hosted.locator('#export-pro').isHidden());
+        await hosted.evaluate(() => { const a = window.ReelApp; a.apply(a.T.deleteClips(a.state.project, a.state.project.clips.filter((c) => c.anim === 'handwrite').map((c) => c.id), false)); });
         await hosted.locator('#export-watermark').setChecked(false);
         await hosted.waitForTimeout(200);
         check('and on its paid plan the watermark comes off', !(await hosted.locator('#export-watermark').isChecked()) && await hosted.evaluate(() => window.Reel.project.watermark === false));

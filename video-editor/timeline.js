@@ -1547,6 +1547,11 @@
         return out;
     }
 
+    /** The clips with handwriting: titles written out by hand, and anything a writing hand draws. */
+    function handwritingClips(project) {
+        return project.clips.filter((c) => !!handOf(c) || (c.type === 'text' && c.anim === 'handwrite'));
+    }
+
     /** How far a drawing has been drawn at `time`: `reveal` 0..1, and the hand's `exit`. */
     function drawAnimAt(clip, time) {
         const local = Math.max(0, time - clip.start);
@@ -2152,7 +2157,7 @@
     return {
         FORMAT, VERSION, MIN_DURATION, DEFAULT_STILL, DEFAULT_FILTERS, MIN_SPEED, MAX_SPEED,
         TRANSITIONS, MOTIONS, MOVES, TEXT_ANIMS, REVEAL_ANIMS, HAND_TOOLS, DEFAULT_FX, LOOKS, TITLE_STYLES,
-        revealSpan, revealTimes, dipPlan, dipAt, dipTimes, dipsInk,
+        revealSpan, revealTimes, dipPlan, dipAt, dipTimes, dipsInk, handwritingClips,
         fxOf, mergeFx, applyLook, cropRect, hasFx, clipPeak, normalisedVolume,
         newId, clone, clamp,
         createProject, addMedia, getMedia, getClip, getTrack, addTrack, nextTrackId, updateTrack, removeTrack,

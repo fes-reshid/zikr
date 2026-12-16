@@ -159,6 +159,9 @@ input[type="range"] { accent-color: var(--accent); min-width: 0; }
 .export-fit.ok { border-color: #2f7d5b; }
 .export-fit.warn { border-color: #b7791f; }
 .export-fit .fit-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.export-pro p { margin: 0; color: var(--text); }
+.pro-badge { margin-left: 5px; padding: 1px 5px; border-radius: 4px; background: #f2b84b; color: #1b1405; font: 700 9px/1.4 system-ui, sans-serif; letter-spacing: .04em; vertical-align: 1px; }
+.hand-pro { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 /* Keyframes */
 .clip-key { position: absolute; bottom: 4px; width: 9px; height: 9px; margin-left: -4px; background: #ffd27a; border: 1px solid #5a3d00; transform: rotate(45deg); pointer-events: none; z-index: 2; }
 .key-list { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -934,6 +937,7 @@ body.drawing-focus .stage {padding-left:6px;padding-right:6px;padding-bottom:6px
         <div id="export-setup" class="group">
             <div class="field"><span class="label">Made for</span><div id="export-targets" class="export-targets" role="radiogroup" aria-label="Where the video will be posted"></div></div>
             <div id="export-fit" class="export-fit" hidden></div>
+            <div id="export-pro" class="export-fit warn export-pro" hidden></div>
             <div class="field"><label for="export-format">Format</label><select id="export-format"></select></div>
             <div class="field"><label for="export-quality">Quality</label>
                 <select id="export-quality">

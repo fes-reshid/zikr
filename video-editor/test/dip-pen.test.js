@@ -66,3 +66,14 @@ test('the quill can be made smaller or bigger', () => {
     assert.strictEqual(T.handOf(title('Bismillah', { quillSize: 9 })).quill, 3);
     assert.strictEqual(T.handOf(title('Bismillah', { quillSize: 0.1 })).quill, 0.5);
 });
+
+test('handwriting is every title written by hand and anything a hand draws', () => {
+    let p = T.createProject();
+    p = T.addTrack(p, 'text', 'T');
+    const tr = p.tracks.find((t) => t.kind === 'text').id;
+    const plain = Object.assign(T.textClip(tr, 0, 'Plain'), { duration: 2 });
+    const noHand = Object.assign(T.textClip(tr, 3, 'Written'), { duration: 2, anim: 'handwrite', hand: 'none' });
+    const quill = Object.assign(T.textClip(tr, 6, 'Quill'), { duration: 2, anim: 'handwrite', hand: 'dip' });
+    [plain, noHand, quill].forEach((c) => { p = T.addClip(p, c); });
+    assert.deepStrictEqual(T.handwritingClips(p).map((c) => c.text).sort(), ['Quill', 'Written']);
+});
